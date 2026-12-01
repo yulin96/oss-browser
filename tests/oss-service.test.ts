@@ -818,7 +818,7 @@ describe('OssService object operations', () => {
     })
   })
 
-  it('reproduces lost edits when both saves read the same ETag before writing', async () => {
+  it('rechecks the ETag before a second save can overwrite the first draft', async () => {
     let content = 'original'
     let revision = 0
     const client = {
@@ -833,13 +833,111 @@ describe('OssService object operations', () => {
     const service = new OssService(vi.fn())
     useClients(service, { bucket: client })
 
-    const saved = await Promise.all([
+    const saved = await Promise.allSettled([
       service.saveText('bucket', 'example.txt', 'first draft', 'revision-0'),
       service.saveText('bucket', 'example.txt', 'second draft', 'revision-0')
     ])
 
+    expect(saved).toEqual([
+      { status: 'fulfilled', value: 'revision-1' },
+      { status: 'rejected', reason: new Error('对象已被其他位置修改，请重新打开后再保存') }
+    ])
+    expect(content).toBe('first draft')
+    expect(client.put).toHaveBeenCalledTimes(1)
+    await expect(
+      service.saveText('bucket', 'example.txt', 'third draft', 'revision-1')
+    ).resolves.toBe('revision-2')
+  })
+
+  it('lets other objects save while retrying the same object after a failed write', async () => {
+    const firstWrite = Promise.withResolvers<void>()
+    const client = {
+      list: vi.fn(),
+      copy: vi.fn(),
+      head: vi.fn(async () => ({ res: { headers: { etag: 'original' } } })),
+      put: vi.fn().mockResolvedValue({ res: { headers: { etag: 'new' } } })
+    }
+    const service = new OssService(vi.fn())
+    useClients(service, { bucket: client })
+    client.put.mockImplementationOnce(async () => {
+      await firstWrite.promise
+      throw new Error('first write failed')
+    })
+
+    const first = service.saveText('bucket', 'first.txt', 'one', 'original')
+    const firstResult = expect(first).rejects.toThrow('first write failed')
+    await vi.waitFor(() => expect(client.put).toHaveBeenCalledTimes(1))
+    const queued = service.saveText('bucket', 'first.txt', 'two', 'original')
+    try {
+      await expect(service.saveText('bucket', 'other.txt', 'other', 'original')).resolves.toBe(
+        'new'
+      )
+      expect(client.head.mock.calls).toEqual([['first.txt'], ['other.txt']])
+    } finally {
+      firstWrite.resolve()
+      await firstResult
+      await expect(queued).resolves.toBe('new')
+    }
+    expect(client.head.mock.calls).toEqual([['first.txt'], ['other.txt'], ['first.txt']])
+  })
+
+  it('does not write a queued or checked draft after disconnect', async () => {
+    const head = Promise.withResolvers<{ res: { headers: { etag: string } } }>()
+    const client = {
+      list: vi.fn(),
+      copy: vi.fn(),
+      head: vi.fn(() => head.promise),
+      put: vi.fn()
+    }
+    const service = new OssService(vi.fn())
+    useClients(service, { bucket: client })
+
+    const drafts = Promise.allSettled([
+      service.saveText('bucket', 'example.txt', 'first draft', 'original'),
+      service.saveText('bucket', 'example.txt', 'second draft', 'original')
+    ])
+    await vi.waitFor(() => expect(client.head).toHaveBeenCalled())
+    service.disconnect()
+    head.resolve({ res: { headers: { etag: 'original' } } })
+
+    expect(await drafts).toEqual(
+      Array.from({ length: 2 }, () => ({
+        status: 'rejected',
+        reason: new Error('账号已切换，当前任务已取消')
+      }))
+    )
+    expect(client.head).toHaveBeenCalledExactlyOnceWith('example.txt')
+    expect(client.put).not.toHaveBeenCalled()
+  })
+
+  it('reproduces lost edits when two application instances save independently', async () => {
+    let revision = 0
+    const contents = new Map<string, string>()
+    const client = {
+      list: vi.fn(),
+      copy: vi.fn(),
+      head: vi.fn(async () => ({ res: { headers: { etag: `revision-${revision}` } } })),
+      put: vi.fn(async (name: string, data: Buffer) => {
+        contents.set(name, data.toString('utf8'))
+        return { res: { headers: { etag: `revision-${++revision}` } } }
+      })
+    }
+    const first = new OssService(vi.fn())
+    const second = new OssService(vi.fn())
+    useClients(first, { bucket: client })
+    useClients(second, { bucket: client })
+
+    const saved = await Promise.all([
+      first.saveText('bucket', 'example.txt', 'first draft', 'revision-0'),
+      second.saveText('bucket', 'example.txt', 'second draft', 'revision-0')
+    ])
+
     expect(saved).toEqual(['revision-1', 'revision-2'])
-    expect(content).toBe('second draft')
+    expect(client.put.mock.calls.map((args) => args[1]?.toString())).toEqual([
+      'first draft',
+      'second draft'
+    ])
+    expect(contents.get('example.txt')).toBe('second draft')
   })
 
   it('forbids overwriting objects that appeared after upload conflict scanning', async () => {

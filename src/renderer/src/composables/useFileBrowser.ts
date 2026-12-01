@@ -29,6 +29,19 @@ export type ObjectSortField = 'name' | 'modified' | 'type' | 'size'
 export type SortDirection = 'asc' | 'desc'
 export type ObjectGroupMode = 'none' | 'day'
 
+const invalidPaginationMessage = '服务器返回无效的分页信息，请刷新后重试'
+
+function readNextObjectMarker(
+  page: Pick<ObjectListResult, 'isTruncated' | 'nextMarker'>,
+  seen: Set<string>
+): string | undefined | null {
+  if (!page.isTruncated) return undefined
+  const marker = page.nextMarker
+  if (!marker || seen.has(marker)) return null
+  seen.add(marker)
+  return marker
+}
+
 export function useFileBrowser(options: {
   settings: AppSettings
   profileId: () => string
@@ -107,6 +120,7 @@ export function useFileBrowser(options: {
   const prefix = ref('')
   const objects = ref<ObjectInfo[]>([])
   const nextMarker = ref<string>()
+  const listMarkers = new Set<string>()
   const hasMoreObjects = ref(false)
   const selectedNames = ref(new Set<string>())
   const searchText = ref('')
@@ -267,6 +281,7 @@ export function useFileBrowser(options: {
     prefix.value = ''
     objects.value = []
     nextMarker.value = undefined
+    listMarkers.clear()
     hasMoreObjects.value = false
     selectedNames.value = new Set()
     searchText.value = ''
@@ -399,6 +414,7 @@ export function useFileBrowser(options: {
     imageQueue.length = 0
     pendingImageGenerations.clear()
     nextMarker.value = undefined
+    listMarkers.clear()
     hasMoreObjects.value = false
     error.value = ''
     loading.value = false
@@ -509,17 +525,20 @@ export function useFileBrowser(options: {
     marker: string,
     generation: number
   ): Promise<void> {
+    const seen = new Set([marker])
     try {
       let nextMarker: string | undefined = marker
       while (nextMarker) {
         const result = await window.ossBrowser.objects.scan(bucketName, requestedPrefix, nextMarker)
         if (generation !== countGeneration || !isCurrentLocation(bucketName, requestedPrefix))
           return
+        const following = readNextObjectMarker(result, seen)
+        if (following === null) throw new Error(t(invalidPaginationMessage))
         totalObjectCounts.value = {
           directories: totalObjectCounts.value.directories + result.directories,
           files: totalObjectCounts.value.files + result.files
         }
-        nextMarker = result.isTruncated ? result.nextMarker : undefined
+        nextMarker = following
       }
     } catch (reason) {
       if (generation !== countGeneration || !isCurrentLocation(bucketName, requestedPrefix)) return
@@ -533,17 +552,14 @@ export function useFileBrowser(options: {
   function startCountingObjects(
     bucketName: string,
     requestedPrefix: string,
-    firstPage: ObjectListResult
+    firstPage: ObjectInfo[],
+    marker: string | undefined
   ): void {
     const generation = ++countGeneration
-    totalObjectCounts.value = countObjects(firstPage.objects)
+    totalObjectCounts.value = countObjects(firstPage)
     totalCountsError.value = ''
-    totalCountsLoading.value = firstPage.isTruncated
-    if (firstPage.isTruncated && firstPage.nextMarker) {
-      void continueCountingObjects(bucketName, requestedPrefix, firstPage.nextMarker, generation)
-    } else {
-      totalCountsLoading.value = false
-    }
+    totalCountsLoading.value = Boolean(marker)
+    if (marker) void continueCountingObjects(bucketName, requestedPrefix, marker, generation)
   }
 
   async function searchAllObjects(
@@ -553,6 +569,7 @@ export function useFileBrowser(options: {
     generation: number
   ): Promise<void> {
     searchingObjects.value = true
+    const seen = new Set<string>()
     try {
       let marker: string | undefined
       do {
@@ -564,9 +581,11 @@ export function useFileBrowser(options: {
         )
         if (generation !== searchGeneration || !isCurrentLocation(bucketName, requestedPrefix))
           return
+        const following = readNextObjectMarker(result, seen)
+        if (following === null) throw new Error(t(invalidPaginationMessage))
         if (result.matches.length) searchObjects.value.push(...result.matches)
         searchScannedCount.value += result.directories + result.files
-        marker = result.isTruncated ? result.nextMarker : undefined
+        marker = following
       } while (marker)
     } catch (reason) {
       if (generation !== searchGeneration || !isCurrentLocation(bucketName, requestedPrefix)) return
@@ -619,6 +638,7 @@ export function useFileBrowser(options: {
       imageGeneration += 1
       objects.value = []
       nextMarker.value = undefined
+      listMarkers.clear()
       hasMoreObjects.value = false
       selectedNames.value = new Set()
       Object.keys(thumbnailUrls).forEach((key) => delete thumbnailUrls[key])
@@ -647,12 +667,19 @@ export function useFileBrowser(options: {
       prefix.value !== requestedPrefix
     )
       return
+    const following = readNextObjectMarker(result, listMarkers)
+    if (following === null) {
+      nextMarker.value = undefined
+      hasMoreObjects.value = false
+      error.value = t(invalidPaginationMessage)
+      return
+    }
     if (append) objects.value.push(...result.objects)
     else objects.value = result.objects
-    nextMarker.value = result.nextMarker
-    hasMoreObjects.value = Boolean(result.isTruncated && result.nextMarker)
+    nextMarker.value = following
+    hasMoreObjects.value = Boolean(following)
     if (!append) {
-      startCountingObjects(bucketName, requestedPrefix, result)
+      startCountingObjects(bucketName, requestedPrefix, result.objects, following)
       if (searchText.value.trim()) queueObjectSearch(0)
     }
   }

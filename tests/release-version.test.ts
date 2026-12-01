@@ -16,10 +16,29 @@ describe('release version', () => {
     }
   })
 
-  it('reproduces rounding of a release component above safe integer precision', () => {
-    const requested = `${BigInt(Number.MAX_SAFE_INTEGER) + 2n}.0.0`
-    expect(resolveReleaseVersion('1.0.0', requested)).toBe('9007199254740992.0.0')
-    expect(resolveReleaseVersion('1.0.0', requested)).not.toBe(requested)
+  const maximum = Number.MAX_SAFE_INTEGER
+  const unsafe = BigInt(maximum) + 2n
+
+  it.each([`${unsafe}.0.0`, `2.${unsafe}.0`, `2.0.${unsafe}`])(
+    'rejects an out-of-range component in current or requested version %s',
+    (version) => {
+      expect(() => resolveReleaseVersion('1.0.0', version)).toThrow('超出安全整数范围')
+      expect(() => resolveReleaseVersion(version, 'major')).toThrow('超出安全整数范围')
+    }
+  )
+
+  it.each([
+    [`${maximum}.0.0`, 'major'],
+    [`1.${maximum}.0`, 'minor'],
+    [`1.0.${maximum}`, 'patch']
+  ])('rejects incrementing %s by %s beyond the maximum', (current, increment) => {
+    expect(() => resolveReleaseVersion(current, increment)).toThrow('超出安全整数范围')
+  })
+
+  it('preserves the largest safe value in an explicit or incremented component', () => {
+    expect(resolveReleaseVersion('1.0.0', `${maximum}.0.0`)).toBe(`${maximum}.0.0`)
+    expect(resolveReleaseVersion(`1.0.${maximum - 1}`, 'patch')).toBe(`1.0.${maximum}`)
+    expect(resolveReleaseVersion(`1.0.${maximum}`, 'minor')).toBe('1.1.0')
   })
 
   it.each([

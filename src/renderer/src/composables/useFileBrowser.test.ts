@@ -1,14 +1,14 @@
 import { effectScope, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_APP_SETTINGS } from '../../../shared/app-settings'
-import type { ObjectListResult, ObjectScanResult } from '../../../shared/types'
+import type { ObjectScanResult, OssBrowserApi } from '../../../shared/types'
 import { useFileBrowser } from './useFileBrowser'
 
 vi.mock('../i18n', () => ({ t: (key: string) => key }))
 
 const firstBucket = { name: 'first-bucket', region: '' }
 const secondBucket = { name: 'second-bucket', region: '' }
-const list = vi.fn<() => Promise<ObjectListResult>>()
+const list = vi.fn<OssBrowserApi['objects']['list']>()
 const scan = vi.fn<() => Promise<ObjectScanResult>>()
 let scope: ReturnType<typeof effectScope>
 
@@ -142,25 +142,134 @@ describe('directory counts', () => {
     }
   )
 
-  it('reproduces repeated requests when a truncated page returns the same marker', async () => {
+  const paginationError = '服务器返回无效的分页信息，请刷新后重试'
+  const invalidPages = [
+    { name: 'missing', markers: ['page-1'], invalid: undefined },
+    { name: 'repeated', markers: ['page-1'], invalid: 'page-1' },
+    { name: 'cyclic', markers: ['page-1', 'page-2'], invalid: 'page-1' }
+  ]
+
+  it('stops the first listing if it is truncated without a continuation marker', async () => {
     const fileBrowser = browser()
-    list.mockResolvedValueOnce(firstPage)
-    const repeating: ObjectScanResult = {
-      directories: 1,
-      files: 0,
-      matches: [],
-      nextMarker: firstPage.nextMarker,
-      isTruncated: true
-    }
-    scan.mockResolvedValueOnce(repeating).mockResolvedValueOnce(repeating)
-    // Bound the fixture so it witnesses the repeated requests without running forever.
-    scan.mockRejectedValueOnce(new Error('fixture stopped repeated listing'))
+    list.mockResolvedValueOnce({ ...firstPage, nextMarker: undefined })
+
     await fileBrowser.visit(firstBucket, 'test/')
-    await vi.waitFor(() => expect(fileBrowser.totalCountsLoading.value).toBe(false))
-    expect(scan.mock.calls).toEqual(Array(3).fill([firstBucket.name, 'test/', 'page-1']))
-    expect(fileBrowser.pageCounts.value).toEqual({ directories: 3, files: 0 })
-    expect(fileBrowser.totalCountsError.value).toBe('fixture stopped repeated listing')
+
+    expect(fileBrowser.error.value).toBe(paginationError)
+    expect(fileBrowser.objects.value).toEqual([])
+    expect(fileBrowser.hasMoreObjects.value).toBe(false)
+    expect(fileBrowser.totalCountsLoading.value).toBe(false)
+    expect(scan).not.toHaveBeenCalled()
   })
+
+  it.each(invalidPages)(
+    'stops counting before consuming a page with a $name marker',
+    async ({ markers, invalid }) => {
+      const fileBrowser = browser()
+      list.mockResolvedValueOnce(firstPage)
+      for (const nextMarker of markers.slice(1)) {
+        scan.mockResolvedValueOnce({
+          directories: 1,
+          files: 1,
+          matches: [],
+          isTruncated: true,
+          nextMarker
+        })
+      }
+      scan
+        .mockResolvedValueOnce({
+          directories: 100,
+          files: 100,
+          matches: [],
+          isTruncated: true,
+          nextMarker: invalid
+        })
+        .mockRejectedValue(new Error('unexpected request after the invalid page'))
+      await fileBrowser.visit(firstBucket, 'test/')
+      await vi.waitFor(() => expect(fileBrowser.totalCountsLoading.value).toBe(false))
+
+      expect(scan.mock.calls).toEqual(markers.map((marker) => [firstBucket.name, 'test/', marker]))
+      expect(fileBrowser.pageCounts.value).toEqual({
+        directories: markers.length,
+        files: markers.length - 1
+      })
+      expect(fileBrowser.totalCountsError.value).toBe(paginationError)
+    }
+  )
+
+  it.each(invalidPages)(
+    'keeps previous search results after a $name marker',
+    async ({ markers, invalid }) => {
+      vi.useFakeTimers()
+      const fileBrowser = browser()
+      await fileBrowser.visit(firstBucket, 'test/')
+      const found = { name: 'test/match', displayName: 'match', size: 1, isDirectory: false }
+      for (const [index, nextMarker] of markers.entries()) {
+        scan.mockResolvedValueOnce({
+          directories: 0,
+          files: 1,
+          matches: [{ ...found, name: found.name + index }],
+          isTruncated: true,
+          nextMarker
+        })
+      }
+      scan
+        .mockResolvedValueOnce({
+          directories: 0,
+          files: 1,
+          matches: [found],
+          isTruncated: true,
+          nextMarker: invalid
+        })
+        .mockRejectedValue(new Error('unexpected request after the invalid page'))
+      fileBrowser.searchText.value = 'match'
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(350)
+
+      expect(scan.mock.calls).toEqual(
+        [undefined, ...markers].map((marker) => [firstBucket.name, 'test/', marker, 'match'])
+      )
+      expect(fileBrowser.filteredObjects.value.map(({ name }) => name)).toEqual(
+        markers.map((_, index) => found.name + index)
+      )
+      expect(fileBrowser.searchScannedCount.value).toBe(markers.length)
+      expect(fileBrowser.searchingObjects.value).toBe(false)
+      expect(fileBrowser.searchError.value).toBe(paginationError)
+    }
+  )
+
+  it.each(invalidPages)(
+    'preserves loaded objects and selection when a $name marker stops load more',
+    async ({ markers, invalid }) => {
+      const fileBrowser = browser()
+      list.mockResolvedValueOnce(firstPage)
+      scan.mockResolvedValueOnce({ directories: 0, files: 0, matches: [], isTruncated: false })
+      for (const nextMarker of markers.slice(1)) {
+        list.mockResolvedValueOnce({ objects: [], isTruncated: true, nextMarker })
+      }
+      list.mockResolvedValueOnce({
+        objects: [{ name: 'bad.txt', displayName: 'bad.txt', size: 1, isDirectory: false }],
+        isTruncated: true,
+        nextMarker: invalid
+      })
+
+      await fileBrowser.visit(firstBucket, 'test/')
+      fileBrowser.toggleSelection(firstPage.objects[0])
+      for (let page = 0; page < markers.length; page += 1) await fileBrowser.loadObjects(true)
+      expect(fileBrowser.hasMoreObjects.value).toBe(false)
+      expect(fileBrowser.error.value).toBe(paginationError)
+      expect(fileBrowser.objects.value).toEqual(firstPage.objects)
+      expect([...fileBrowser.selectedNames.value]).toEqual(['folder/'])
+      await fileBrowser.loadObjects(true)
+      expect(list.mock.calls.map((call) => call[2])).toEqual([undefined, ...markers])
+
+      list.mockResolvedValueOnce(firstPage)
+      scan.mockResolvedValueOnce({ directories: 0, files: 0, matches: [], isTruncated: false })
+      await fileBrowser.loadObjects()
+      expect(fileBrowser.hasMoreObjects.value).toBe(true)
+      expect(fileBrowser.error.value).toBe('')
+    }
+  )
 
   it.each([
     { bucket: firstBucket, path: 'elsewhere/' },

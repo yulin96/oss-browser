@@ -208,6 +208,8 @@ export const translations: Record<Exclude<AppLocale, 'zh-CN'>, Record<string, st
     '{directories} 个文件夹，{files} 个文件': '{directories} folders, {files} files',
     '正在统计全部对象…': 'Counting all objects…',
     对象总数统计失败: 'Failed to count all objects',
+    '服务器返回无效的分页信息，请刷新后重试':
+      'The server returned invalid pagination information. Refresh and try again.',
     '正在搜索，已扫描 {count} 个对象': 'Searching all objects… {count} scanned',
     '搜索中断，结果不完整': 'Search stopped; results are incomplete',
     '找到 {count} 个结果': '{count} results found',
@@ -747,6 +749,8 @@ export const translations: Record<Exclude<AppLocale, 'zh-CN'>, Record<string, st
     '{directories} 个文件夹，{files} 个文件': '{directories} フォルダー、{files} ファイル',
     '正在统计全部对象…': 'すべてのオブジェクトを集計しています…',
     对象总数统计失败: 'オブジェクト総数を集計できませんでした',
+    '服务器返回无效的分页信息，请刷新后重试':
+      'サーバーから無効なページ情報が返されました。更新してから再試行してください。',
     '正在搜索，已扫描 {count} 个对象': '検索中… {count} 件をスキャン済み',
     '搜索中断，结果不完整': '検索が中断され、結果は不完全です',
     '找到 {count} 个结果': '{count} 件見つかりました',

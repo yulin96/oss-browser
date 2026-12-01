@@ -111,7 +111,13 @@ describe('renderer regression properties', { timeout: 45_000 }, () => {
 
   async function workspace(
     test: TestContext,
-    { width = 1100, restore = true, paginate = false, items = workspaceObjects } = {}
+    {
+      width = 1100,
+      restore = true,
+      paginate = false,
+      repeatMarker = false,
+      items = workspaceObjects
+    } = {}
   ): Promise<Page> {
     const page = await browser.newPage({
       viewport: { width, height: 900 },
@@ -121,7 +127,7 @@ describe('renderer regression properties', { timeout: 45_000 }, () => {
     test.after(() => page.close())
     page.setDefaultTimeout(8000)
     await page.addInitScript(
-      ({ items, restore, paginate }) => {
+      ({ items, restore, paginate, repeatMarker }) => {
         const bucket = { name: 'fixture-bucket', region: 'oss-cn-hangzhou' }
         const profile = {
           id: 'endpoint|test-id',
@@ -174,9 +180,13 @@ describe('renderer regression properties', { timeout: 45_000 }, () => {
           objects: {
             list: async (_bucket: string, _prefix: string, marker?: string) => {
               if (!paginate) return { objects: items, isTruncated: false }
-              return marker
-                ? { objects: items.slice(2), isTruncated: false }
-                : { objects: items.slice(0, 2), isTruncated: true, nextMarker: 'page-2' }
+              if (!marker)
+                return { objects: items.slice(0, 2), isTruncated: true, nextMarker: 'page-2' }
+              return {
+                objects: items.slice(2),
+                isTruncated: repeatMarker,
+                nextMarker: repeatMarker ? marker : undefined
+              }
             },
             scan: async () => ({ directories: 0, files: 2, matches: [], isTruncated: false }),
             readText: async (_bucket: string, name: string) => {
@@ -206,7 +216,7 @@ describe('renderer regression properties', { timeout: 45_000 }, () => {
         }
         window.ossBrowser = mockApi as unknown as OssBrowserApi
       },
-      { items, restore, paginate }
+      { items, restore, paginate, repeatMarker }
     )
     await page.goto(origin)
     if (restore) {
@@ -248,6 +258,27 @@ describe('renderer regression properties', { timeout: 45_000 }, () => {
       [...names].sort()
     )
   }
+
+  it('keeps the list and selection usable after an invalid continuation until refresh', async (test) => {
+    const page = await workspace(test, { paginate: true, repeatMarker: true })
+    const first = 'workspace/alpha.txt'
+    await page.locator(`[data-object-name="${first}"] input`).click()
+    await expectSelected(page, [first])
+
+    const loadMore = page.getByRole('button', { name: '加载更多', exact: true })
+    await loadMore.click()
+    const error = page
+      .getByRole('alert')
+      .getByText('服务器返回无效的分页信息，请刷新后重试', { exact: true })
+    await error.waitFor()
+    assert.equal(await page.locator('[data-object-name]').count(), 2)
+    assert.equal(await loadMore.isVisible(), false)
+    await expectSelected(page, [first])
+
+    await page.getByRole('button', { name: '刷新', exact: true }).click()
+    await loadMore.waitFor()
+    assert.equal(await error.isVisible(), false)
+  })
 
   for (const mode of ['列表模式', '图标模式']) {
     it(`keeps the first page's selection while loading more in ${mode}`, async (test) => {

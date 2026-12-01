@@ -167,6 +167,7 @@ export class OssService {
   private readonly bucketRegions = new Map<string, string>()
   private readonly activeDownloadPaths = new Set<string>()
   private readonly uploadTargets = new Map<string, UploadTarget>()
+  private readonly pendingTextSaves = new Map<string, Promise<string>>()
 
   constructor(
     private readonly reportTransfer: TransferReporter,
@@ -1031,17 +1032,31 @@ export class OssService {
 
   async saveText(bucket: string, name: string, content: string, etag: string): Promise<string> {
     const client = this.bucketClient(bucket)
-    const current = await client.head(name)
-    if (String(current.res.headers.etag || '') !== etag) {
-      throw new Error('对象已被其他位置修改，请重新打开后再保存')
+    const generation = this.transferGeneration
+    const key = JSON.stringify([this.auth?.endpoint, bucket, name])
+    const save = async (): Promise<string> => {
+      this.assertCurrentSession(generation)
+      const current = await client.head(name)
+      this.assertCurrentSession(generation)
+      if (String(current.res.headers.etag || '') !== etag) {
+        throw new Error('对象已被其他位置修改，请重新打开后再保存')
+      }
+      const result = await client.put(name, Buffer.from(content, 'utf8'), {
+        meta: current.meta || {},
+        headers: this.preservedObjectHeaders(current.res.headers || {})
+      })
+      const nextEtag = result.res.headers.etag
+      if (!nextEtag) throw new Error('文本已保存，但 OSS 未返回新的对象 ETag')
+      return String(nextEtag)
     }
-    const result = await client.put(name, Buffer.from(content, 'utf8'), {
-      meta: current.meta || {},
-      headers: this.preservedObjectHeaders(current.res.headers || {})
-    })
-    const nextEtag = result.res.headers.etag
-    if (!nextEtag) throw new Error('文本已保存，但 OSS 未返回新的对象 ETag')
-    return String(nextEtag)
+    const previous = this.pendingTextSaves.get(key) ?? Promise.resolve()
+    const task = previous.then(save, save)
+    this.pendingTextSaves.set(key, task)
+    try {
+      return await task
+    } finally {
+      if (this.pendingTextSaves.get(key) === task) this.pendingTextSaves.delete(key)
+    }
   }
 
   async listMultipart(bucket: string): Promise<MultipartUploadInfo[]> {
