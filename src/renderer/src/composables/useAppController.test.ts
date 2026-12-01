@@ -26,6 +26,7 @@ async function fixture(): Promise<{
   vi.stubGlobal('window', {
     matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
     ossBrowser: {
+      auth: { connect: vi.fn() },
       system: { platform: 'darwin' },
       objects: {
         defaultDomain,
@@ -78,6 +79,47 @@ async function fixture(): Promise<{
 }
 
 describe('object action contracts', () => {
+  it.each([
+    { remember: false, saveSucceeds: true },
+    { remember: true, saveSucceeds: false },
+    { remember: true, saveSucceeds: true }
+  ])(
+    'stores a session only after requested secure storage succeeds (%j)',
+    async ({ remember, saveSucceeds }) => {
+      const { controller } = await fixture()
+      const profile = { name: 'bucket', region: '' }
+      vi.mocked(window.ossBrowser.auth.connect).mockResolvedValue([profile])
+      const save = vi.fn(async () => {
+        if (!saveSucceeds) throw new Error('fixture secure storage is unavailable')
+      })
+      Object.assign(window.ossBrowser.profiles, { save, list: async () => [] })
+      Object.assign(controller.auth, {
+        accessKeyId: 'test-id',
+        accessKeySecret: 'fixture-secret',
+        remember
+      })
+      await controller.login()
+
+      expect(controller.loggedIn.value).toBe(true)
+      expect(controller.auth.accessKeySecret).toBe('')
+      expect(save).toHaveBeenCalledTimes(Number(remember))
+      const writes = vi
+        .mocked(localStorage.setItem)
+        .mock.calls.filter(([key]) => key === 'oss-browser-session')
+      if (remember && saveSucceeds) {
+        expect(writes).toEqual([
+          ['oss-browser-session', JSON.stringify({ profileId: controller.profileId() })]
+        ])
+      } else {
+        expect(writes).toEqual([])
+      }
+      if (remember && !saveSucceeds) {
+        expect(controller.auth.remember).toBe(false)
+        expect(controller.errorMessage.value).toBe('fixture secure storage is unavailable')
+      }
+    }
+  )
+
   it.each(['\n', '\r\n'])(
     'changes the CDN domain as one transaction with %j lines',
     async (eol) => {

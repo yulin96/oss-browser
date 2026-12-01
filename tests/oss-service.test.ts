@@ -55,14 +55,23 @@ describe('upload byte progress', () => {
     }
   )
 
-  it.each([false, true])(
-    'tracks SDK streams with retries and checkpoint resume=%s',
-    async (resume) => {
+  it.each(
+    [1, 2].flatMap((partSizeMb) =>
+      [false, true].flatMap((resume) =>
+        [2, 3].map((failedPart) => ({ partSizeMb, resume, failedPart }))
+      )
+    )
+  )(
+    'tracks each $partSizeMb MiB stream when part $failedPart retries and resume=$resume',
+    async ({ partSizeMb, resume, failedPart }) => {
       const directory = await mkdtemp(join(tmpdir(), 'oss-browser-part-progress-'))
       temporaryDirectories.push(directory)
       const localPath = join(directory, 'video.mp4')
-      const partSize = 1024 * 1024
-      const contents = Buffer.alloc(partSize * 3, 53)
+      const partSize = partSizeMb * 1024 * 1024
+      const contents = Buffer.alloc(partSize * 2 + 123_456)
+      contents.fill(53, 0, partSize)
+      contents.fill(109, partSize, partSize * 2)
+      contents.fill(217, partSize * 2)
       await writeFile(localPath, contents)
       const checkpointPath = join(directory, 'checkpoint.json')
       if (resume) {
@@ -86,7 +95,7 @@ describe('upload byte progress', () => {
       vi.spyOn(Date, 'now').mockImplementation(() => (now += 101))
       const reports: TransferItem[] = []
       const service = new OssService((item) => reports.push(item))
-      service.updateSettings({ ...DEFAULT_APP_SETTINGS, partSizeMb: 1, multipartParallel: 2 })
+      service.updateSettings({ ...DEFAULT_APP_SETTINGS, partSizeMb, multipartParallel: 2 })
       vi.spyOn(
         service as unknown as { checkpointPath: () => string },
         'checkpointPath'
@@ -119,7 +128,7 @@ describe('upload byte progress', () => {
         const chunks: Buffer[] = []
         for await (const chunk of stream) {
           chunks.push(chunk)
-          if (part === 2 && attempt === 1) {
+          if (part === failedPart && attempt === 1) {
             throw Object.assign(new Error('simulated connection failure'), { status: -1 })
           }
         }
@@ -133,7 +142,10 @@ describe('upload byte progress', () => {
           true
         )
         expect(
-          reports.some((item) => item.progress > (resume ? 1 / 3 : 0) && item.progress < 0.5)
+          reports.some(
+            (item) =>
+              item.progress > (resume ? partSize / contents.length : 0) && item.progress < 0.99
+          )
         ).toBe(true)
         expect(reports.at(-1)?.progress).toBe(0.99)
         return {}
@@ -141,18 +153,44 @@ describe('upload byte progress', () => {
       const completed = await service.upload('bucket', '', [localPath])
       expect(reports.filter((item) => item.status === 'error')).toEqual([])
       expect(completed).toBe(true)
-      expect(attempts.get(2)).toBe(2)
+      expect(attempts.get(failedPart)).toBe(2)
+      expect(attempts.get(failedPart === 2 ? 3 : 2)).toBe(1)
       expect(attempts.has(1)).toBe(!resume)
       expect(streamClient._createStream).toBe(originalCreateStream)
       expect(reports.at(-1)).toMatchObject({ status: 'done', progress: 1 })
-      expect(
-        reports.some((item, index) => index > 0 && item.progress < reports[index - 1].progress)
-      ).toBe(true)
+      expect(reports.every((item) => item.progress >= 0 && item.progress <= 1)).toBe(true)
     }
   )
 })
 
 describe('OssService object previews', () => {
+  it.each([0, 899_999, 900_000, 900_001])(
+    'resolves both preview methods at %i ms only if the token is still live',
+    (elapsed) => {
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(1000)
+      const service = new OssService(vi.fn())
+      useClients(service, {
+        bucket: {
+          list: vi.fn(),
+          copy: vi.fn(),
+          signatureUrl: vi.fn(
+            (_name, options) => `https://fixtures.example/${options.method ?? 'GET'}`
+          )
+        }
+      })
+      const token = new URL(service.prepareObjectPreview('bucket', 'fixture.pdf')).pathname.slice(1)
+
+      clock.mockReturnValue(1000 + elapsed)
+      for (const method of ['HEAD', 'GET']) {
+        expect(service.resolveObjectPreview(token, method)).toBe(
+          elapsed < 900_000 ? `https://fixtures.example/${method}` : undefined
+        )
+      }
+      service.discardObjectPreview(token)
+      expect(service.resolveObjectPreview(token, 'GET')).toBeUndefined()
+    }
+  )
+
   it('uses an opaque expiring token instead of exposing the signed object URL', () => {
     const service = new OssService(vi.fn())
     const client = {
@@ -780,6 +818,30 @@ describe('OssService object operations', () => {
     })
   })
 
+  it('reproduces lost edits when both saves read the same ETag before writing', async () => {
+    let content = 'original'
+    let revision = 0
+    const client = {
+      list: vi.fn(),
+      copy: vi.fn(),
+      head: vi.fn(async () => ({ res: { headers: { etag: `revision-${revision}` } } })),
+      put: vi.fn(async (_name: string, data: Buffer) => {
+        content = data.toString('utf8')
+        return { res: { headers: { etag: `revision-${++revision}` } } }
+      })
+    }
+    const service = new OssService(vi.fn())
+    useClients(service, { bucket: client })
+
+    const saved = await Promise.all([
+      service.saveText('bucket', 'example.txt', 'first draft', 'revision-0'),
+      service.saveText('bucket', 'example.txt', 'second draft', 'revision-0')
+    ])
+
+    expect(saved).toEqual(['revision-1', 'revision-2'])
+    expect(content).toBe('second draft')
+  })
+
   it('forbids overwriting objects that appeared after upload conflict scanning', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'oss-browser-upload-conflict-'))
     temporaryDirectories.push(directory)
@@ -988,4 +1050,42 @@ describe('OssService object operations', () => {
     expect(statuses.at(-1)).toBe('cancelled')
     expect(putStream).toHaveBeenCalledOnce()
   })
+})
+
+describe('RAM removal counterexample', () => {
+  it.each(['deleteAccessKey', 'deleteUser'] as const)(
+    'reproduces partial removal when %s fails after detaching a policy',
+    async (failsAt) => {
+      const policies = new Set(['read-policy'])
+      const keys = new Set(['test-key'])
+      const users = new Set(['test-user'])
+      const client = {
+        listPoliciesForUser: vi.fn(async () => ({
+          body: { policies: { policy: [{ policyName: 'read-policy', policyType: 'Custom' }] } }
+        })),
+        detachPolicyFromUser: vi.fn(async () => policies.delete('read-policy')),
+        listAccessKeys: vi.fn(async () => ({
+          body: { accessKeys: { accessKey: [{ accessKeyId: 'test-key' }] } }
+        })),
+        deleteAccessKey: vi.fn(async () => {
+          if (failsAt === 'deleteAccessKey') throw new Error(failsAt)
+          keys.delete('test-key')
+        }),
+        deleteUser: vi.fn(async () => {
+          if (failsAt === 'deleteUser') throw new Error(failsAt)
+          users.delete('test-user')
+        })
+      }
+      const service = new OssService(vi.fn())
+      vi.spyOn(
+        service as unknown as { ramClient: () => typeof client },
+        'ramClient'
+      ).mockReturnValue(client)
+
+      await expect(service.removeRamUser('test-user')).rejects.toThrow(failsAt)
+      expect([...users]).toEqual(['test-user'])
+      expect([...policies]).toEqual([])
+      expect([...keys]).toEqual(failsAt === 'deleteAccessKey' ? ['test-key'] : [])
+    }
+  )
 })

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -52,6 +52,23 @@ describe('atomic JSON files', () => {
         await expect(readJsonFile(path)).resolves.toEqual(previous)
         await expect(readdir(directory)).resolves.toEqual(['settings.json'])
       }
+    }
+  )
+
+  it.each(['settings.json', '配置 文件.json'])(
+    'removes the written temporary file when rename cannot replace %s',
+    async (name) => {
+      const directory = await temporaryDirectory()
+      const unavailableDestination = join(directory, name)
+      await mkdir(unavailableDestination)
+      const existingChild = join(unavailableDestination, 'keep.txt')
+      await writeFile(existingChild, 'existing contents')
+
+      await expect(writeJsonFileAtomic(unavailableDestination, { retried: true })).rejects.toThrow(
+        '写入配置文件失败'
+      )
+      await expect(readdir(directory)).resolves.toEqual([name])
+      await expect(readFile(existingChild, 'utf8')).resolves.toBe('existing contents')
     }
   )
 })

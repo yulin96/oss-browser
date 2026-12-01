@@ -107,6 +107,29 @@ describe('download protection and session isolation', () => {
     expect(client.getStream).not.toHaveBeenCalled()
   })
 
+  it.each([0, 5, 6, 7])(
+    'commits a six-byte range only when it reads exactly six bytes (got %i)',
+    async (actualLength) => {
+      const destination = await directory()
+      const path = join(destination, file.name)
+      await writeFile(path, 'original')
+      const client = downloadClient()
+      client.getStream.mockResolvedValue({
+        stream: Readable.from([Buffer.alloc(actualLength, 'a')])
+      })
+      const service = new OssService(vi.fn(), async () => true)
+      installClient(service, client)
+
+      expect(await service.download('bucket', [file], destination)).toBe(actualLength === file.size)
+      expect(client.getStream).toHaveBeenCalledExactlyOnceWith(file.name, {
+        headers: { Range: 'bytes=0-5', 'If-Match': 'remote-etag' }
+      })
+      expect(await readFile(path, 'utf8')).toBe(
+        actualLength === file.size ? 'a'.repeat(file.size) : 'original'
+      )
+    }
+  )
+
   it.each([0, 6])('preserves independent sidecar files when downloading %i bytes', async (size) => {
     const destination = await directory()
     const partialPath = join(destination, 'file.txt.ossbrowser.part')

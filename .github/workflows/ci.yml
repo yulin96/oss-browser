@@ -44,3 +44,9 @@ jobs:
 
       - name: Test application
         run: pnpm test
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+
+      - name: Test renderer interactions
+        run: pnpm test:renderer
