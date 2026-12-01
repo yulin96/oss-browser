@@ -37,4 +37,21 @@ describe('atomic JSON files', () => {
     await expect(readFile(path, 'utf8')).resolves.toContain('"enabled": true')
     await expect(readdir(directory)).resolves.toEqual(['settings.json'])
   })
+
+  it.each([null, {}, { label: '新配置', nested: [true, 2] }])(
+    'keeps the previous JSON %j intact when a write fails',
+    async (previous) => {
+      const directory = await temporaryDirectory()
+      const path = join(directory, 'settings.json')
+      await writeJsonFileAtomic(path, previous)
+      const circular: unknown[] = []
+      circular.push(circular)
+
+      for (const invalid of [circular, { size: 1n }, undefined]) {
+        await expect(writeJsonFileAtomic(path, invalid)).rejects.toThrow('写入配置文件失败')
+        await expect(readJsonFile(path)).resolves.toEqual(previous)
+        await expect(readdir(directory)).resolves.toEqual(['settings.json'])
+      }
+    }
+  )
 })

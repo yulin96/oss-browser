@@ -43,7 +43,7 @@ function fixture(): {
   return { props, state: state as ReturnType<typeof fixture>['state'], emit }
 }
 
-it.each(['new draft', 'original'])(
+it.each(['new draft', 'original', '', '第一行\n第二行\n'])(
   'preserves edits made during a save, including %s',
   async (nextDraft) => {
     const { props, state, emit } = fixture()

@@ -1,7 +1,8 @@
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Readable } from 'node:stream'
+import { setTimeout as delay } from 'node:timers/promises'
 import OSS from 'ali-oss'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -28,28 +29,31 @@ interface OssClientStub {
 }
 
 describe('upload byte progress', () => {
-  it('reports small-file bytes before the upload response without changing the contents', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'oss-browser-byte-progress-'))
-    temporaryDirectories.push(directory)
-    const localPath = join(directory, 'video.mp4')
-    const contents = Buffer.alloc(512 * 1024, 37)
-    await writeFile(localPath, contents)
-    let now = Date.now()
-    vi.spyOn(Date, 'now').mockImplementation(() => (now += 101))
-    const reports: TransferItem[] = []
-    const service = new OssService((item) => reports.push(item))
-    const putStream = vi.fn(async (_name: string, stream: Readable) => {
-      const chunks: Buffer[] = []
-      for await (const chunk of stream) chunks.push(chunk)
-      expect(Buffer.concat(chunks).equals(contents)).toBe(true)
-      expect(reports.some((item) => item.progress > 0 && item.progress < 0.99)).toBe(true)
-      expect(reports.at(-1)?.progress).toBe(0.99)
-      expect(reports.every((item) => item.status === 'running')).toBe(true)
-    })
-    useClients(service, { bucket: { list: vi.fn(), copy: vi.fn(), putStream } })
-    expect(await service.upload('bucket', '', [localPath])).toBe(true)
-    expect(reports.at(-1)).toMatchObject({ status: 'done', progress: 1 })
-  })
+  it.each([128, 512, 1024])(
+    'reports bytes before the response for a %i KiB upload',
+    async (kib) => {
+      const directory = await mkdtemp(join(tmpdir(), 'oss-browser-byte-progress-'))
+      temporaryDirectories.push(directory)
+      const localPath = join(directory, 'video.mp4')
+      const contents = Buffer.from(Array.from({ length: kib * 1024 }, (_, index) => index % 251))
+      await writeFile(localPath, contents)
+      let now = Date.now()
+      vi.spyOn(Date, 'now').mockImplementation(() => (now += 101))
+      const reports: TransferItem[] = []
+      const service = new OssService((item) => reports.push(item))
+      const putStream = vi.fn(async (_name: string, stream: Readable) => {
+        const chunks: Buffer[] = []
+        for await (const chunk of stream) chunks.push(chunk)
+        expect(Buffer.concat(chunks).equals(contents)).toBe(true)
+        expect(reports.some((item) => item.progress > 0 && item.progress < 0.99)).toBe(true)
+        expect(reports.at(-1)?.progress).toBe(0.99)
+        expect(reports.every((item) => item.status === 'running')).toBe(true)
+      })
+      useClients(service, { bucket: { list: vi.fn(), copy: vi.fn(), putStream } })
+      expect(await service.upload('bucket', '', [localPath])).toBe(true)
+      expect(reports.at(-1)).toMatchObject({ status: 'done', progress: 1 })
+    }
+  )
 
   it.each([false, true])(
     'tracks SDK streams with retries and checkpoint resume=%s',
@@ -529,6 +533,72 @@ describe('OssService CDN credentials', () => {
 })
 
 describe('OssService object operations', () => {
+  it.each([
+    { pages: 1, matchPages: [0, 0] },
+    { pages: 4, matchPages: [0, 2] },
+    { pages: 5, matchPages: [1, -1] },
+    { pages: 3, matchPages: [-1, -1] },
+    { pages: 128, matchPages: [0, 0] }
+  ])(
+    'finds exact upload conflicts in $pages pages with matches on $matchPages',
+    async ({ pages, matchPages }) => {
+      const root = await mkdtemp(join(tmpdir(), 'oss-browser-conflict-pages-'))
+      temporaryDirectories.push(root)
+      const directory = join(root, 'photos')
+      await mkdir(directory)
+      const localNames = ['alpha.txt', 'bravo.txt']
+      await Promise.all(localNames.map((name) => writeFile(join(directory, name), 'incoming')))
+
+      const prefix = 'incoming/photos/'
+      const targetNames = localNames.map((name) => prefix + name)
+      const remote = targetNames.map((name, index) =>
+        matchPages[index] < 0
+          ? { name: name + '.backup', page: pages - 1 }
+          : { name, page: matchPages[index] }
+      )
+      const list = vi.fn(
+        async (options: { prefix: string; marker?: string; 'max-keys': number }) => {
+          expect(options.prefix).toBe(prefix)
+          expect(options['max-keys']).toBe(1000)
+          const page = Number(options.marker ?? 0)
+          if (process.env.OSS_BROWSER_MEASURE_CONFLICTS) {
+            await delay(Number(process.env.OSS_BROWSER_MEASURE_CONFLICTS))
+          }
+          const objects = remote
+            .filter((object) => object.page === page)
+            .map(({ name }) => ({ name }))
+          if (pages === 128) {
+            for (let index = objects.length; index < 1000; index += 1) {
+              const suffix = String(page * 1000 + index).padStart(6, '0')
+              objects.push({ name: `${prefix}unrelated-${suffix}.txt` })
+            }
+          }
+          return {
+            objects,
+            isTruncated: page + 1 < pages,
+            nextMarker: String(page + 1)
+          }
+        }
+      )
+      const service = new OssService(vi.fn())
+      useClients(service, { bucket: { list, copy: vi.fn() } })
+
+      const started = performance.now()
+      const preparation = await service.findUploadConflicts('bucket', 'incoming/', [directory])
+      if (process.env.OSS_BROWSER_MEASURE_CONFLICTS) {
+        console.info(
+          `conflicts: pages=${pages} calls=${list.mock.calls.length} ms=${(performance.now() - started).toFixed(2)}`
+        )
+      }
+      expect(preparation.conflicts.map(({ name }) => name)).toEqual(
+        targetNames.filter((_, index) => matchPages[index] >= 0)
+      )
+      expect(list).toHaveBeenCalledTimes(
+        matchPages.includes(-1) ? pages : Math.max(...matchPages) + 1
+      )
+    }
+  )
+
   it('forbids overwriting objects during cross-directory transfer', async () => {
     const sourceClient = { list: vi.fn(), copy: vi.fn() }
     const copy = vi.fn().mockRejectedValue({ code: 'FileAlreadyExists' })
@@ -544,18 +614,21 @@ describe('OssService object operations', () => {
     })
   })
 
-  it('rejects moving a directory into its own descendant', async () => {
-    const client = { list: vi.fn(), copy: vi.fn(), deleteMulti: vi.fn() }
-    const service = new OssService(vi.fn())
-    useClients(service, { bucket: client })
+  it.each(['nested/', 'nested/deeper/', '子目录/'])(
+    'rejects moving a directory into its own descendant %s before cloud calls',
+    async (suffix) => {
+      const client = { list: vi.fn(), copy: vi.fn(), deleteMulti: vi.fn() }
+      const service = new OssService(vi.fn())
+      useClients(service, { bucket: client })
 
-    await expect(service.moveObject('bucket', 'source/', 'source/nested/')).rejects.toThrow(
-      '目标目录不能位于源目录内部'
-    )
-    expect(client.list).not.toHaveBeenCalled()
-    expect(client.copy).not.toHaveBeenCalled()
-    expect(client.deleteMulti).not.toHaveBeenCalled()
-  })
+      await expect(service.moveObject('bucket', 'source/', `source/${suffix}`)).rejects.toThrow(
+        '目标目录不能位于源目录内部'
+      )
+      expect(client.list).not.toHaveBeenCalled()
+      expect(client.copy).not.toHaveBeenCalled()
+      expect(client.deleteMulti).not.toHaveBeenCalled()
+    }
+  )
 
   it('deletes only the source snapshot copied during a directory move', async () => {
     const client = {
@@ -575,6 +648,28 @@ describe('OssService object operations', () => {
     expect(client.deleteMulti).toHaveBeenCalledWith(['source/first.txt', 'source/second.txt'], {
       quiet: true
     })
+  })
+
+  it.each([0, 1, 2])('keeps the whole source when copy index %i fails', async (failureIndex) => {
+    const names = ['source/first.txt', 'source/nested/second.txt', 'source/third.txt']
+    const copied = new Map<string, string>()
+    const client = {
+      list: vi.fn().mockResolvedValue({
+        objects: names.map((name) => ({ name })),
+        isTruncated: false
+      }),
+      copy: vi.fn(async (target: string, source: string) => {
+        if (source === names[failureIndex]) throw new Error('copy failed')
+        copied.set(source, target)
+      }),
+      deleteMulti: vi.fn()
+    }
+    const service = new OssService(vi.fn())
+    useClients(service, { bucket: client })
+
+    await expect(service.moveObject('bucket', 'source/', 'target/')).rejects.toThrow('copy failed')
+    expect(client.deleteMulti).not.toHaveBeenCalled()
+    expect([...copied.keys()]).toEqual(names.slice(0, failureIndex))
   })
 
   it('rejects transferring a directory into its own descendant before listing it', async () => {
@@ -732,9 +827,14 @@ describe('OssService object operations', () => {
     )
   })
 
-  it('restores empty folders and nested folder markers during download', async () => {
+  it.each([
+    { markers: [] },
+    { markers: [''] },
+    { markers: ['', 'nested/'] },
+    { markers: ['nested/deep/', '照片/', 'other/subdir/'] }
+  ])('restores the download root and its folder markers $markers', async ({ markers }) => {
     const list = vi.fn().mockResolvedValue({
-      objects: [{ name: 'empty/' }, { name: 'empty/nested/' }],
+      objects: markers.map((marker) => ({ name: `empty/${marker}` })),
       isTruncated: false
     })
     const client = { list, copy: vi.fn() }
@@ -747,7 +847,9 @@ describe('OssService object operations', () => {
       true
     )
     expect((await stat(join(destination, 'empty'))).isDirectory()).toBe(true)
-    expect((await stat(join(destination, 'empty/nested'))).isDirectory()).toBe(true)
+    for (const marker of markers) {
+      expect((await stat(join(destination, 'empty', marker))).isDirectory()).toBe(true)
+    }
   })
 
   it('enumerates multiple download folders concurrently', async () => {

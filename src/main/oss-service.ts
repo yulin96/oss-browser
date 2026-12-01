@@ -1118,7 +1118,7 @@ export class OssService {
     const client = this.bucketClient(bucket)
     const conflictNames = new Set<string>()
     const directFiles: UploadEntry[] = []
-    const directoryFiles = new Map<string, UploadEntry[]>()
+    const directoryTargets = new Map<string, Set<string>>()
     for (const file of files) {
       const separatorIndex = file.relativePath.indexOf(sep)
       if (separatorIndex === -1) {
@@ -1127,9 +1127,9 @@ export class OssService {
       }
       const rootName = file.relativePath.slice(0, separatorIndex)
       const rootPrefix = `${prefix}${rootName}/`
-      const group = directoryFiles.get(rootPrefix) || []
-      group.push(file)
-      directoryFiles.set(rootPrefix, group)
+      const group = directoryTargets.get(rootPrefix) || new Set<string>()
+      group.add(file.name)
+      directoryTargets.set(rootPrefix, group)
     }
 
     const conflictConcurrency = Math.min(10, Math.max(2, this.settings.maxUploadJobs * 2))
@@ -1139,24 +1139,24 @@ export class OssService {
         conflictNames.add(file.name)
       }
     })
-    checks.push(
-      ...[...directoryFiles].map(([rootPrefix, group]) => async () => {
-        const existingNames = new Set(await this.listAllObjectNames(client, rootPrefix))
-        for (const file of group) {
-          if (existingNames.has(file.name)) conflictNames.add(file.name)
+    for (const [rootPrefix, pendingNames] of directoryTargets) {
+      checks.push(async () => {
+        for await (const names of this.listObjectNamePages(client, rootPrefix)) {
+          for (const name of names) {
+            if (pendingNames.delete(name)) conflictNames.add(name)
+          }
+          if (!pendingNames.size) break
         }
       })
-    )
+    }
     await this.runPool(checks, conflictConcurrency, async (check) => {
       this.assertCurrentSession(generation)
       await check()
     })
     this.assertCurrentSession(generation)
-    const returnedNames = new Set<string>()
     const previewTokens: string[] = []
     const conflicts = files.flatMap((file) => {
-      if (!conflictNames.has(file.name) || returnedNames.has(file.name)) return []
-      returnedNames.add(file.name)
+      if (!conflictNames.has(file.name)) return []
       const conflict: UploadConflict = { name: file.name, displayName: file.relativePath }
       if (/\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name)) {
         const image = nativeImage.createFromPath(file.localPath)
@@ -2046,16 +2046,21 @@ export class OssService {
   }
 
   private async listAllObjectNames(client: OssClient, prefix: string): Promise<string[]> {
-    const generation = this.transferGeneration
     const names: string[] = []
+    for await (const page of this.listObjectNamePages(client, prefix)) names.push(...page)
+    return names
+  }
+
+  private async *listObjectNamePages(client: OssClient, prefix: string): AsyncGenerator<string[]> {
+    const generation = this.transferGeneration
     let marker: string | undefined
     do {
+      this.assertCurrentSession(generation)
       const result = await client.list({ prefix, marker, 'max-keys': 1000 })
       this.assertCurrentSession(generation)
-      names.push(...(result.objects || []).map((object) => object.name))
+      yield (result.objects || []).map((object) => object.name)
       marker = result.isTruncated ? result.nextMarker : undefined
     } while (marker)
-    return names
   }
 
   private async expandLocalPaths(

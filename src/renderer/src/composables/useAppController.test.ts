@@ -78,6 +78,34 @@ async function fixture(): Promise<{
 }
 
 describe('object action contracts', () => {
+  it.each(['\n', '\r\n'])(
+    'changes the CDN domain as one transaction with %j lines',
+    async (eol) => {
+      const { controller } = await fixture()
+      controller.cacheForm.domainName = 'old.example.com'
+      controller.selectedCdnDomain.value = 'new.example.com'
+      const urls = [
+        'http://old.example.com:8080/dir/%E5%9B%BE?q=a+b#part',
+        'https://old.example.com/other?token=old.example.com'
+      ]
+      controller.cacheForm.objectPath = [' ', urls[0], '', urls[1], ' '].join(eol)
+      controller.updateCacheDomain()
+      expect(controller.cacheForm.domainName).toBe('new.example.com')
+      expect(controller.cacheForm.objectPath.split('\n')).toEqual(
+        urls.map((url) => url.replace('://old.example.com', '://new.example.com'))
+      )
+
+      const previousText = [urls[0], 'invalid refresh URL', urls[1]].join(eol)
+      controller.cacheForm.objectPath = previousText
+      controller.selectedCdnDomain.value = 'another.example.com'
+      controller.updateCacheDomain()
+      expect(controller.cacheForm.objectPath).toBe(previousText)
+      expect(controller.cacheForm.domainName).toBe('new.example.com')
+      expect(controller.selectedCdnDomain.value).toBe('new.example.com')
+      expect(localStorage.setItem).toHaveBeenCalledTimes(1)
+    }
+  )
+
   it('warns about nested contents only when deleting a folder', async () => {
     const { controller } = await fixture()
     controller.removeSelected()

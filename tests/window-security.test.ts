@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import type { IpcMainInvokeEvent } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -9,6 +10,19 @@ vi.mock('electron', () => ({ shell: { openExternal } }))
 import { assertTrustedIpcSender, openExternalUrl } from '../src/main/window-security'
 
 describe('window security', () => {
+  it('registers exactly one main-process handler for every preload invocation', async () => {
+    const [main, preload] = await Promise.all([
+      readFile(new URL('../src/main/index.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/preload/index.ts', import.meta.url), 'utf8')
+    ])
+    const handlers = [...main.matchAll(/\bipcMain\.handle\(\s*'([^']+)'/g)].map((match) => match[1])
+    const invocations = [...preload.matchAll(/\bipcRenderer\.invoke\(\s*'([^']+)'/g)].map(
+      (match) => match[1]
+    )
+    expect(handlers.length).toBeGreaterThan(0)
+    expect(handlers.sort()).toEqual([...new Set(invocations)].sort())
+  })
+
   it('rejects IPC from a remote main frame', () => {
     const frame = { url: 'https://attacker.example/preview' }
     const event = {

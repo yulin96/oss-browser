@@ -590,12 +590,17 @@ describe('region and HTTP header contracts', () => {
     }
   )
 
-  it('follows bucket and RAM user markers and keeps the region from the last page', async () => {
+  it.each([1, 2, 5])('follows bucket and RAM markers across %i pages', async (pages) => {
+    const indexes = Array.from({ length: pages }, (_, index) => index)
     const service = new OssService(vi.fn())
-    const listBuckets = vi
-      .spyOn(OSS.prototype, 'listBuckets')
-      .mockResolvedValueOnce({ buckets: [{ name: 'first' }], isTruncated: true, nextMarker: 'b' })
-      .mockResolvedValueOnce({ buckets: [{ name: 'second', region: 'oss-cn-shanghai' }] })
+    const listBuckets = vi.spyOn(OSS.prototype, 'listBuckets')
+    for (const index of indexes) {
+      listBuckets.mockResolvedValueOnce({
+        buckets: [{ name: `bucket-${index}`, region: 'oss-cn-shanghai' }],
+        isTruncated: index + 1 < pages,
+        nextMarker: `bucket-marker-${index + 1}`
+      })
+    }
     const buckets = await service.connect({
       endpoint: 'oss-cn-hangzhou.aliyuncs.com',
       endpointMode: 'public',
@@ -604,21 +609,33 @@ describe('region and HTTP header contracts', () => {
       secure: true,
       remember: false
     })
-    expect(buckets.map((bucket) => bucket.name)).toEqual(['first', 'second'])
-    expect(listBuckets).toHaveBeenLastCalledWith({ marker: 'b' })
-    expect(service.defaultObjectDomain('second')).toBe('second.oss-cn-shanghai.aliyuncs.com')
+    expect(buckets.map((bucket) => bucket.name)).toEqual(indexes.map((index) => `bucket-${index}`))
+    expect(listBuckets.mock.calls).toEqual(
+      indexes.map((index) => [index ? { marker: `bucket-marker-${index}` } : {}])
+    )
+    expect(service.defaultObjectDomain(`bucket-${pages - 1}`)).toBe(
+      `bucket-${pages - 1}.oss-cn-shanghai.aliyuncs.com`
+    )
 
-    const listUsers = vi
-      .fn()
-      .mockResolvedValueOnce({
-        body: { users: { user: [{ userName: 'alice' }] }, isTruncated: true, marker: 'u' }
+    const listUsers = vi.fn()
+    for (const index of indexes) {
+      listUsers.mockResolvedValueOnce({
+        body: {
+          users: { user: [{ userName: `user-${index}` }] },
+          isTruncated: index + 1 < pages,
+          marker: `user-marker-${index + 1}`
+        }
       })
-      .mockResolvedValueOnce({ body: { users: { user: [{ userName: 'bob' }] } } })
+    }
     vi.spyOn(service as unknown as { ramClient: () => unknown }, 'ramClient').mockReturnValue({
       listUsers
     })
-    expect((await service.listRamUsers()).map((user) => user.userName)).toEqual(['alice', 'bob'])
-    expect(listUsers).toHaveBeenLastCalledWith(expect.objectContaining({ marker: 'u' }))
+    expect((await service.listRamUsers()).map((user) => user.userName)).toEqual(
+      indexes.map((index) => `user-${index}`)
+    )
+    expect(listUsers.mock.calls.map(([request]) => request.marker)).toEqual(
+      indexes.map((index) => (index ? `user-marker-${index}` : undefined))
+    )
   })
 
   it('does not clear a newer connection when an old bucket listing fails', async () => {

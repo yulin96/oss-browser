@@ -20,6 +20,28 @@ const changelog = `# 更新日志
 `
 
 describe('release notes', () => {
+  it.each(
+    ['', '\n- 首条\n', '\n- 首条\n\n- 第二条\n'].flatMap((body) =>
+      ['\n', '\r\n'].map((lineBreak) => ({ body, lineBreak }))
+    )
+  )('archives %j without changing either historical version', ({ body, lineBreak }) => {
+    const source =
+      `# Changelog\n\n## 未发布\n${body}\n## v1.2.3\n\n- 一\n\n## v1.2.2\n\n- 二\n`.replaceAll(
+        '\n',
+        lineBreak
+      )
+    const archived = archiveUnreleasedReleaseNotes(source, 'v1.2.4')
+    expect(extractVersionReleaseNotes(archived, '1.2.4')).toBe(
+      body.replaceAll('\n', lineBreak).trim()
+    )
+    for (const version of ['1.2.3', '1.2.2']) {
+      expect(extractVersionReleaseNotes(archived, version)).toBe(
+        extractVersionReleaseNotes(source, version)
+      )
+    }
+    expect(() => archiveUnreleasedReleaseNotes(archived, '1.2.4')).toThrow()
+  })
+
   it('extracts only the requested version', () => {
     expect(extractVersionReleaseNotes(changelog, 'v0.6.0')).toBe('- 新版本')
     expect(extractVersionReleaseNotes(changelog, '0.5.0')).toBe('- 旧版本')

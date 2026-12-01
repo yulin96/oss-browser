@@ -57,6 +57,7 @@ describe('Homebrew release cask', () => {
     )
     expect(cask).not.toContain(':latest')
     expect(cask).not.toContain(':no_check')
+    expect(cask).not.toContain('verified:')
     expect(cask).not.toContain('auto_updates true')
     expect(cask.slice(cask.indexOf('  app '))).toBe(original.slice(original.indexOf('  app ')))
     expect(await readFile(template, 'utf8')).toBe(original)

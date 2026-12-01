@@ -98,6 +98,7 @@ describe('ProfileStore renderer boundary', () => {
     const stored = JSON.parse(await readFile(path, 'utf8'))
     stored.push({ id: 'unreadable', label: 'unreadable', encryptedConfig: 'invalid' })
     await writeFile(path, JSON.stringify(stored))
+    await expect(store.list()).rejects.toThrow('unreadable')
     await store.setSecure(profile.id, false)
     await store.setCdnCredentials(profile.id, undefined)
     const updated = await store.get(profile.id)

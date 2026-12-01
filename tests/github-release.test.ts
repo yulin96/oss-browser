@@ -21,6 +21,7 @@ describe('GitHub release configuration', () => {
     expect(workflow.permissions).toEqual({ contents: 'write' })
     const targets = workflow.jobs.build.strategy.matrix.include
     expect(targets).toHaveLength(3)
+    expect(targets[0].os).not.toMatch(/^macos-14(?:$|-)/)
     expect(targets[0].command).toContain('--mac dmg zip --arm64 --x64 --publish never')
     expect(targets[1].command).toContain('--win nsis zip --x64 --publish never')
     expect(targets[2].command).toContain('--linux AppImage deb --x64 --publish never')

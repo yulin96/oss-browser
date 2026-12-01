@@ -30,22 +30,30 @@ describe('useTransfers', () => {
     expect(confirmation?.description).toContain('文件不会被删除')
     expect(cancelAll).not.toHaveBeenCalled()
   })
-  it('ignores old batch progress after resetting the account and ignores progress while connecting', () => {
+  it.each([
+    ['upload', 'running'],
+    ['upload', 'done'],
+    ['upload', 'error'],
+    ['download', 'paused'],
+    ['download', 'cancelled']
+  ] as const)('ignores %s/%s events from the previous account', (direction, status) => {
     let accept = true
     const state = useTransfers(
       () => undefined,
       () => accept
     )
     state.initializeTransfers()
-    listener(transfer())
+    listener(transfer({ direction }))
     state.resetTransfers()
-    listener(transfer({ progress: 0.5 }))
+    const oldEvent = transfer({ direction, status, progress: 0.5 })
+    listener(oldEvent)
     expect(state.transfers.value).toEqual([])
     accept = false
     listener(transfer({ batchId: 'new-batch' }))
     expect(state.transfers.value).toEqual([])
     accept = true
     listener(transfer({ batchId: 'new-batch' }))
+    listener(oldEvent)
     expect(state.transfers.value.map((item) => item.batchId)).toEqual(['new-batch'])
   })
   let listener: (item: TransferItem) => void

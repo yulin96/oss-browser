@@ -422,10 +422,9 @@ export function useFileBrowser(options: {
 
   async function goUp(): Promise<void> {
     if (!currentBucket.value) return
-    const parts = prefix.value.split('/').filter(Boolean)
-    if (!parts.length) return goBucketHome()
-    parts.pop()
-    await visit(currentBucket.value, parts.length ? `${parts.join('/')}/` : '')
+    if (!prefix.value) return goBucketHome()
+    const parentEnd = prefix.value.replace(/\/$/, '').lastIndexOf('/') + 1
+    await visit(currentBucket.value, prefix.value.slice(0, parentEnd))
   }
 
   async function goHome(): Promise<void> {

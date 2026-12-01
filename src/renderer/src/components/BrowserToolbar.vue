@@ -228,6 +228,7 @@ const {
           :class="{ active: viewMode === 'list' }"
           role="button"
           tabindex="0"
+          :aria-label="t('列表模式')"
           @click="setViewMode('list')"
         >
           <List :size="17" />
@@ -239,6 +240,7 @@ const {
           :class="{ active: viewMode === 'grid' }"
           role="button"
           tabindex="0"
+          :aria-label="t('图标模式')"
           @click="setViewMode('grid')"
         >
           <LayoutGrid :size="17" />
