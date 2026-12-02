@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorMessage from './ErrorMessage.vue'
 import type { AppController } from '../composables/useAppController'
 import { t } from '../i18n'
 import AppButton from './AppButton.vue'
@@ -11,6 +12,7 @@ const {
   objectForm,
   selectedObjects,
   pasteTargetExists,
+  createFolderTask,
   createFolder,
   renameSelected,
   transferSelected,
@@ -27,15 +29,21 @@ const {
   <div class="contents">
     <Transition name="modal" appear>
       <ModalShell v-if="modal === 'create-folder'" :title="t('新建文件夹')" @close="modal = null">
-        <label class="field-label">{{ t('文件夹名称') }}</label>
+        <label for="new-folder-name" class="field-label">{{ t('文件夹名称') }}</label>
         <div class="input-wrap">
-          <input v-model.trim="objectForm.name" @keydown.enter="createFolder" />
+          <input
+            id="new-folder-name"
+            v-model.trim="objectForm.name"
+            :disabled="createFolderTask.pending.value"
+            @keydown.enter="createFolder"
+          />
         </div>
+        <ErrorMessage v-if="createFolderTask.error.value" :message="createFolderTask.error.value" />
         <template #footer
           ><AppButton :label="t('取消')" @click="modal = null" /><AppButton
             :label="t('创建')"
             tone="primary"
-            :disabled="!objectForm.name"
+            :disabled="!objectForm.name || createFolderTask.pending.value"
             @click="createFolder"
         /></template>
       </ModalShell>

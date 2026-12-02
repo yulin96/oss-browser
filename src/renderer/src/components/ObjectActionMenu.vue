@@ -12,7 +12,7 @@ import {
   Trash2,
   Undo2
 } from '@lucide/vue'
-import { nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import type { ObjectInfo } from '../../../shared/types'
 import { t } from '../i18n'
 
@@ -34,6 +34,7 @@ const props = defineProps<{ selected: ObjectInfo[]; x: number; y: number }>()
 const emit = defineEmits<{ select: [action: ObjectAction] }>()
 const menuElement = ref<HTMLElement | null>(null)
 const position = reactive({ left: props.x, top: props.y })
+const shareCount = computed(() => props.selected.filter((item) => !item.isDirectory).length)
 
 async function updatePosition(): Promise<void> {
   await nextTick()
@@ -55,7 +56,7 @@ onMounted(updatePosition)
 
 function enabled(action: ObjectAction): boolean {
   const count = props.selected.length
-  if (action === 'share') return count === 1 && !props.selected[0]?.isDirectory
+  if (action === 'share') return shareCount.value > 0
   if (['rename', 'acl', 'symlink', 'details', 'cache'].includes(action)) return count === 1
   return count > 0
 }
@@ -89,8 +90,15 @@ function select(action: ObjectAction): void {
     <div :class="{ disabled: !enabled('headers') }" @click="select('headers')">
       <FileCog :size="15" />{{ t('HTTP 头') }}
     </div>
-    <div :class="{ disabled: !enabled('share') }" @click="select('share')">
-      <Link :size="15" />{{ t('获取地址') }}
+    <div
+      v-keyboard-click
+      role="button"
+      :tabindex="enabled('share') ? 0 : -1"
+      :aria-disabled="!enabled('share') || undefined"
+      :class="{ disabled: !enabled('share') }"
+      @click="select('share')"
+    >
+      <Link :size="15" />{{ t(shareCount > 1 ? '批量复制链接' : '获取地址') }}
     </div>
     <div :class="{ disabled: !enabled('symlink') }" @click="select('symlink')">
       <Link :size="15" />{{ t('创建软链接') }}

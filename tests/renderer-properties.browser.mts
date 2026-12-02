@@ -165,7 +165,8 @@ describe('renderer regression properties', { timeout: 45_000 }, () => {
             platform: 'darwin',
             getVersion: async () => '1.0.0',
             getReleaseNotes: async () => '',
-            setLocale: async () => {}
+            setLocale: async () => {},
+            writeClipboard: async (text: string) => window.fixtureCalls.push(text)
           },
           settings: { update: async () => {} },
           profiles: {
@@ -178,7 +179,8 @@ describe('renderer regression properties', { timeout: 45_000 }, () => {
           },
           buckets: { getStorageStat: async () => null },
           objects: {
-            list: async (_bucket: string, _prefix: string, marker?: string) => {
+            list: async (_bucket: string, prefix: string, marker?: string) => {
+              if (prefix !== 'workspace/') return { objects: [], isTruncated: false }
               if (!paginate) return { objects: items, isTruncated: false }
               if (!marker)
                 return { objects: items.slice(0, 2), isTruncated: true, nextMarker: 'page-2' }
@@ -188,7 +190,26 @@ describe('renderer regression properties', { timeout: 45_000 }, () => {
                 nextMarker: repeatMarker ? marker : undefined
               }
             },
-            scan: async () => ({ directories: 0, files: 2, matches: [], isTruncated: false }),
+            scan: async () => {
+              const groupCounts: Record<string, number> = {}
+              for (const item of items.slice(2)) {
+                const key = String(new Date(item.lastModified).setHours(0, 0, 0, 0))
+                groupCounts[key] = (groupCounts[key] || 0) + 1
+              }
+              return {
+                directories: 0,
+                files: items.length - 2,
+                groupCounts,
+                matches: [],
+                isTruncated: false
+              }
+            },
+            createFolder: async (_bucket: string, name: string) => window.fixtureCalls.push(name),
+            defaultDomain: async () => 'bucket.example.com',
+            domains: async () => ['assets.example.com'],
+            isPublic: async () => false,
+            signedUrls: async (_bucket: string, names: string[], expiry: number) =>
+              names.map((name) => `https://bucket.example.com/${name}?expires=${expiry}`),
             readText: async (_bucket: string, name: string) => {
               window.fixtureCalls.push(name)
               return { content: name, etag: 'test-etag' }
@@ -280,7 +301,70 @@ describe('renderer regression properties', { timeout: 45_000 }, () => {
     assert.equal(await error.isVisible(), false)
   })
 
+  it('enters the new folder and adds a back-history entry', async (test) => {
+    const page = await workspace(test)
+    const address = page.locator('.address-wrap input')
+    await page.getByRole('button', { name: '新建文件夹', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '新建文件夹' })
+    const name = dialog.getByLabel('文件夹名称')
+    await name.fill('新目录')
+    await name.press('Enter')
+    await dialog.waitFor({ state: 'hidden' })
+    assert.equal(await address.inputValue(), 'oss://fixture-bucket/workspace/新目录/')
+    assert.deepEqual(await page.evaluate(() => window.fixtureCalls), ['workspace/新目录/'])
+    await page.getByRole('button', { name: '后退', exact: true }).click()
+    assert.equal(await address.inputValue(), 'oss://fixture-bucket/workspace/')
+  })
+
+  for (const { width, menu } of [
+    { width: 1100, menu: false },
+    { width: 1440, menu: true }
+  ]) {
+    it(`copies one signed link per selected file at ${width}px`, async (test) => {
+      const page = await workspace(test, { width })
+      await page.locator('[data-object-name="workspace/alpha.txt"] input').click()
+      await page.locator('[data-object-name="workspace/bravo.txt"] input').click()
+      if (menu) {
+        await page.locator('[data-object-name="workspace/alpha.txt"]').click({ button: 'right' })
+        await page.locator('.context-menu').getByText('批量复制链接', { exact: true }).click()
+      } else {
+        await page.getByRole('button', { name: '批量复制链接', exact: true }).click()
+      }
+      const dialog = page.getByRole('dialog', { name: '批量复制链接' })
+      await dialog.getByLabel('访问域名').selectOption('assets.example.com')
+      await dialog.getByLabel('有效期（秒）').fill('900')
+      await dialog.getByRole('button', { name: '生成', exact: true }).click()
+      const links = dialog.getByLabel('2 条链接')
+      await links.waitFor()
+      const expected = [
+        'https://assets.example.com/workspace/alpha.txt?expires=900',
+        'https://assets.example.com/workspace/bravo.txt?expires=900'
+      ].join('\n')
+      assert.equal(await links.inputValue(), expected)
+      await dialog.getByRole('button', { name: '复制全部链接', exact: true }).click()
+      await dialog.getByRole('button', { name: '已复制', exact: true }).waitFor()
+      assert.deepEqual(await page.evaluate(() => window.fixtureCalls), [expected])
+      await expectSelected(page, ['workspace/alpha.txt', 'workspace/bravo.txt'])
+    })
+  }
+
   for (const mode of ['列表模式', '图标模式']) {
+    it(`shows the full date count while the group checkbox selects only loaded items in ${mode}`, async (test) => {
+      const page = await workspace(test, { paginate: true })
+      await page.getByRole('button', { name: mode, exact: true }).click()
+      await page.getByRole('button', { name: '分组方式', exact: true }).focus()
+      await page.getByText('按修改日期分组', { exact: true }).click()
+      const newestGroup = page.locator('.object-group-heading [role=checkbox]').first()
+      await newestGroup.getByText('已加载 1/2 个对象', { exact: true }).waitFor()
+      await newestGroup.click()
+      await expectSelected(page, ['workspace/alpha.txt'])
+      await page.getByRole('button', { name: '加载更多', exact: true }).click()
+      await newestGroup.getByText('2 个对象', { exact: true }).waitFor()
+      assert.equal(await newestGroup.getAttribute('aria-checked'), 'mixed')
+      await newestGroup.click()
+      await expectSelected(page, ['workspace/alpha.txt', 'workspace/charlie.txt'])
+    })
+
     it(`keeps the first page's selection while loading more in ${mode}`, async (test) => {
       const page = await workspace(test, { paginate: true })
       await page.getByRole('button', { name: mode, exact: true }).click()

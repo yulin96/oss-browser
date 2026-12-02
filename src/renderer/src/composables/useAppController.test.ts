@@ -79,6 +79,82 @@ async function fixture(): Promise<{
 }
 
 describe('object action contracts', () => {
+  it.each(['项目', 'nested/child/'])('enters the exact folder created for %j', async (name) => {
+    const { controller } = await fixture()
+    const createFolder = vi.fn(async () => undefined)
+    const list = vi.fn(async () => ({ objects: [], isTruncated: false }))
+    Object.assign(window.ossBrowser.objects, { createFolder, list })
+    const bucket = controller.currentBucket.value!
+    await controller.fileBrowser.visit(bucket, 'parent/')
+    controller.openModal('create-folder')
+    controller.objectForm.name = name
+    await controller.createFolder()
+
+    const child = `parent/${name.endsWith('/') ? name : `${name}/`}`
+    expect(createFolder).toHaveBeenCalledExactlyOnceWith('bucket', child)
+    expect(list).toHaveBeenLastCalledWith('bucket', child, undefined)
+    expect(controller.navigationHistory.value).toEqual([
+      'oss://bucket/parent/',
+      `oss://bucket/${child}`
+    ])
+    expect(controller.modal.value).toBeNull()
+  })
+
+  it('keeps the new-folder form open if creation fails', async () => {
+    const { controller } = await fixture()
+    Object.assign(window.ossBrowser.objects, {
+      createFolder: vi.fn().mockRejectedValue(new Error('AccessDenied')),
+      list: vi.fn()
+    })
+    controller.openModal('create-folder')
+    controller.objectForm.name = 'denied'
+    await controller.createFolder()
+
+    expect(controller.modal.value).toBe('create-folder')
+    expect(controller.createFolderTask.error.value).toBe('AccessDenied')
+    expect(window.ossBrowser.objects.list).not.toHaveBeenCalled()
+  })
+
+  it('does not enter a newly created folder after the user navigates elsewhere', async () => {
+    const { controller } = await fixture()
+    const pending = Promise.withResolvers<void>()
+    const list = vi.fn(async () => ({ objects: [], isTruncated: false }))
+    Object.assign(window.ossBrowser.objects, { createFolder: () => pending.promise, list })
+    const bucket = controller.currentBucket.value!
+    await controller.fileBrowser.visit(bucket, 'parent/')
+    controller.openModal('create-folder')
+    controller.objectForm.name = 'new'
+    const creating = controller.createFolder()
+    await controller.fileBrowser.visit(bucket, 'elsewhere/')
+    pending.resolve()
+    await creating
+
+    expect(controller.prefix.value).toBe('elsewhere/')
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+
+  it('uses a snapshot of the selected files for batch links and leaves out folders', async () => {
+    const { controller, signedUrl } = await fixture()
+    const signedUrls = vi.fn(async (_bucket: string, names: string[]) =>
+      names.map((name) => `https://bucket.custom.example.com/${encodeURIComponent(name)}?sig=test`)
+    )
+    Object.assign(window.ossBrowser.objects, { signedUrls })
+    controller.objects.value.push(
+      { name: '照片.jpg', displayName: '照片.jpg', size: 1, isDirectory: false },
+      { name: 'folder/', displayName: 'folder', size: 0, isDirectory: true }
+    )
+    controller.selectedNames.value = new Set(['file.txt', 'folder/', '照片.jpg'])
+    controller.handleObjectAction('share')
+    await vi.waitFor(() => expect(controller.sharePreparing.value).toBe(false))
+    controller.selectedNames.value = new Set(['folder/'])
+    controller.objectForm.expires = 900
+    await controller.createShareLink()
+    expect(signedUrls).toHaveBeenCalledExactlyOnceWith('bucket', ['file.txt', '照片.jpg'], 900)
+    expect(signedUrl).not.toHaveBeenCalled()
+    expect(window.ossBrowser.objects.isPublic).not.toHaveBeenCalled()
+    expect(controller.previewUrl.value.split('\n')).toHaveLength(2)
+  })
+
   it.each([
     { remember: false, saveSucceeds: true },
     { remember: true, saveSucceeds: false },

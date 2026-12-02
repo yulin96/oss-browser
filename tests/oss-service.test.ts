@@ -571,6 +571,57 @@ describe('OssService CDN credentials', () => {
 })
 
 describe('OssService object operations', () => {
+  it('returns compact group counts for directory scans and matches for search scans', async () => {
+    const first = new Date(2026, 9, 10, 2)
+    const second = new Date(2026, 9, 10, 22)
+    const third = new Date(2026, 9, 11, 1)
+    const list = vi.fn().mockResolvedValue({
+      prefixes: ['root/folder/'],
+      objects: [
+        { name: 'root/', lastModified: first.toISOString() },
+        { name: 'root/alpha', lastModified: first.toISOString() },
+        { name: 'root/bravo', lastModified: second.toISOString() },
+        { name: 'root/charlie', lastModified: third.toISOString() },
+        { name: 'root/no-date' }
+      ],
+      isTruncated: false
+    })
+    const service = new OssService(vi.fn())
+    useClients(service, { bucket: { list, copy: vi.fn() } })
+
+    const count = await service.scanObjects('bucket', 'root/')
+    expect(count).toMatchObject({
+      directories: 1,
+      files: 4,
+      matches: [],
+      groupCounts: {
+        directories: 1,
+        [first.setHours(0, 0, 0, 0)]: 2,
+        [third.setHours(0, 0, 0, 0)]: 1,
+        'without-date': 1
+      }
+    })
+    const search = await service.scanObjects('bucket', 'root/', undefined, 'BRAVO')
+    expect(search.matches.map(({ name }) => name)).toEqual(['root/bravo'])
+    expect(search.groupCounts).toBeUndefined()
+  })
+
+  it('signs batch links in input order at a common expiry', () => {
+    const signatureUrl = vi.fn((name: string) => `https://bucket.example.com/${name}`)
+    const service = new OssService(vi.fn())
+    useClients(service, { bucket: { list: vi.fn(), copy: vi.fn(), signatureUrl } })
+
+    expect(service.signedUrls('bucket', ['b', 'a'], 900)).toEqual([
+      'https://bucket.example.com/b',
+      'https://bucket.example.com/a'
+    ])
+    expect(signatureUrl.mock.calls).toEqual([
+      ['b', { expires: 900 }],
+      ['a', { expires: 900 }]
+    ])
+    expect(() => service.signedUrls('bucket', ['b'], 0)).toThrow('请输入有效的链接有效期')
+  })
+
   it.each([
     { pages: 1, matchPages: [0, 0] },
     { pages: 4, matchPages: [0, 2] },

@@ -163,6 +163,9 @@ export function useAppController() {
   const previewSaveError = ref('')
   const shareNeedsExpiry = ref(true)
   const sharePreparing = ref(false)
+  const shareGenerating = ref(false)
+  const shareTarget = shallowRef<{ bucket: string; names: string[] }>()
+  const shareCount = computed(() => shareTarget.value?.names.length || 0)
   const shareCopied = ref(false)
   const savedProfiles = ref<SavedProfileSummary[]>([])
   const copyBuffer = shallowRef<CopyBuffer | null>(null)
@@ -243,6 +246,7 @@ export function useAppController() {
   const authTask = useAsyncTask(clearAsyncErrors)
   const browserTask = useAsyncTask(clearAsyncErrors)
   const operationTask = useAsyncTask(clearAsyncErrors)
+  const createFolderTask = useAsyncTask()
   const cloudTask = useAsyncTask(clearAsyncErrors)
   const settingsTask = useAsyncTask(clearAsyncErrors)
   const anyPending = computed(
@@ -611,13 +615,11 @@ export function useAppController() {
   const pasteTargetExists = computed(() =>
     objects.value.some((item) => item.displayName === objectForm.target)
   )
-  const previewDefinition = computed(() =>
-    resolveObjectPreview(selectedObjects.value[0]?.name || '')
-  )
-  const previewType = computed(() => previewDefinition.value.kind)
+  const previewType = computed(() => resolveObjectPreview(shareTarget.value?.names[0] || '').kind)
 
   watch(modal, (next, previous) => {
     if (previous === 'preview' && next !== 'preview') releaseObjectPreview()
+    if (previous === 'share' && next !== 'share') shareTarget.value = undefined
   })
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined
@@ -739,6 +741,7 @@ export function useAppController() {
     authTask.reset()
     browserTask.reset()
     operationTask.reset()
+    createFolderTask.reset()
     cloudTask.reset()
     settingsTask.reset()
     headerTarget.value = null
@@ -756,6 +759,8 @@ export function useAppController() {
     previewText.value = ''
     shareNeedsExpiry.value = true
     sharePreparing.value = false
+    shareGenerating.value = false
+    shareTarget.value = undefined
     shareCopied.value = false
     resetBucketOperations()
     copyBuffer.value = null
@@ -822,7 +827,7 @@ export function useAppController() {
   function openContextMenu(event: MouseEvent, item: ObjectInfo): void {
     event.preventDefault()
     if (!selectedNames.value.has(item.name)) selectedNames.value = new Set([item.name])
-    if (!item.isDirectory) void prefetchAddressData(item)
+    if (!item.isDirectory && selectedNames.value.size === 1) void prefetchAddressData(item)
     showUploadActions.value = false
     contextMenu.x = event.clientX
     contextMenu.y = event.clientY
@@ -1083,6 +1088,15 @@ export function useAppController() {
   }
 
   function openModal(name: ModalName): void {
+    if (name === 'create-folder') {
+      if (createFolderTask.pending.value) return
+      createFolderTask.clearError()
+    }
+    if (
+      name === 'share' &&
+      (!currentBucket.value || !selectedObjects.value.some((item) => !item.isDirectory))
+    )
+      return
     bucketForm.name = ''
     objectForm.name = ''
     objectForm.target =
@@ -1091,9 +1105,9 @@ export function useAppController() {
         : selectedObjects.value[0]?.displayName || ''
     bucketForm.acl = 'private'
     objectForm.acl = 'private'
-    if (name === 'share') void prepareAddressModal()
     if (name === 'cache') prepareCacheRefresh()
     modal.value = name
+    if (name === 'share') void prepareAddressModal()
   }
 
   async function openHeaders(): Promise<void> {
@@ -1137,31 +1151,31 @@ export function useAppController() {
   }
 
   async function prepareAddressModal(): Promise<void> {
-    const generation = accountGeneration
+    const target = {
+      bucket: currentBucket.value!.name,
+      names: selectedObjects.value.filter((item) => !item.isDirectory).map((item) => item.name)
+    }
+    shareTarget.value = target
     previewUrl.value = ''
     shareCopied.value = false
+    clearTimeout(shareCopyTimer)
+    shareGenerating.value = false
+    shareNeedsExpiry.value = true
     selectedMediaProcesses.value = []
     sharePreparing.value = true
+    errorMessage.value = ''
     try {
       await loadDomainOptions()
-      if (
-        generation !== accountGeneration ||
-        !currentBucket.value ||
-        selectedObjects.value.length !== 1
-      )
-        return
-      const item = selectedObjects.value[0]
-      const needsExpiry = await run(() =>
-        getAddressNeedsExpiry(currentBucket.value!.name, item.name)
-      )
-      if (generation !== accountGeneration || needsExpiry === undefined) return
+      if (modal.value !== 'share' || shareTarget.value !== target || target.names.length > 1) return
+      const needsExpiry = await getAddressNeedsExpiry(target.bucket, target.names[0])
+      if (modal.value !== 'share' || shareTarget.value !== target) return
       shareNeedsExpiry.value = needsExpiry
-      if (!shareNeedsExpiry.value) await createShareLink()
+      if (!needsExpiry) await createShareLink()
     } catch (reason) {
-      if (generation === accountGeneration)
+      if (modal.value === 'share' && shareTarget.value === target)
         errorMessage.value = reason instanceof Error ? reason.message : String(reason)
     } finally {
-      if (generation === accountGeneration) sharePreparing.value = false
+      if (shareTarget.value === target) sharePreparing.value = false
     }
   }
 
@@ -1388,16 +1402,24 @@ export function useAppController() {
   }
 
   async function createFolder(): Promise<void> {
-    if (!currentBucket.value) return
-    const done = await run(() =>
-      window.ossBrowser.objects.createFolder(
-        currentBucket.value!.name,
-        `${prefix.value}${objectForm.name}`
-      )
+    const bucket = currentBucket.value
+    const parent = prefix.value
+    const name = objectForm.name.trim()
+    if (!bucket || !name || createFolderTask.pending.value) return
+    const path = `${parent}${name.endsWith('/') ? name : `${name}/`}`
+    const done = await createFolderTask.run(async () => {
+      await window.ossBrowser.objects.createFolder(bucket.name, path)
+      return true
+    })
+    if (
+      !done ||
+      modal.value !== 'create-folder' ||
+      currentBucket.value?.name !== bucket.name ||
+      prefix.value !== parent
     )
-    if (done === undefined && errorMessage.value) return
+      return
     modal.value = null
-    await loadObjects()
+    await fileBrowser.visit(bucket, path)
   }
 
   function removeSelected(): void {
@@ -1639,48 +1661,63 @@ export function useAppController() {
   }
 
   async function createShareLink(): Promise<void> {
-    if (!currentBucket.value || selectedObjects.value.length !== 1 || !selectedDomain.value) return
-    const process = buildMediaProcess()
-    let url = ''
-    if (shareNeedsExpiry.value) {
-      const signedUrl = await run(() =>
-        window.ossBrowser.objects.signedUrl(
-          currentBucket.value!.name,
-          selectedObjects.value[0].name,
-          Number(objectForm.expires),
-          process || undefined
-        )
-      )
-      if (!signedUrl) return
-      url = signedUrl
-    } else {
-      const objectPath = selectedObjects.value[0].name
-        .split('/')
-        .map((part) => encodeURIComponent(part))
-        .join('/')
-      url = `${auth.secure ? 'https' : 'http'}://${selectedDomain.value}/${objectPath}`
-      if (process) url += `?x-oss-process=${process}`
-    }
+    const target = shareTarget.value
     const domain = selectedDomain.value
-    if (shareNeedsExpiry.value && domain && domain !== domainOptions.value[0]) {
-      const address = new URL(url)
-      address.host = domain
-      url = address.href
+    if (!target || !domain || shareGenerating.value || modal.value !== 'share') return
+    const expires = Number(objectForm.expires)
+    const signed = shareNeedsExpiry.value
+    if (signed && (!Number.isSafeInteger(expires) || expires < 1)) {
+      errorMessage.value = t('请输入有效的链接有效期')
+      return
     }
-    previewUrl.value = url
+    const process = target.names.length === 1 ? buildMediaProcess() : ''
+    const defaultDomain = domainOptions.value[0]
+    const profile = profileId()
+    shareGenerating.value = true
     shareCopied.value = false
-    if (selectedDomain.value && currentBucket.value) {
-      localStorage.setItem(
-        `oss-browser-domain:${profileId()}:${currentBucket.value.name}`,
-        selectedDomain.value
-      )
+    errorMessage.value = ''
+    try {
+      let urls: string[]
+      if (!signed) {
+        const objectPath = target.names[0].split('/').map(encodeURIComponent).join('/')
+        const url = `${auth.secure ? 'https' : 'http'}://${domain}/${objectPath}`
+        urls = [process ? `${url}?x-oss-process=${process}` : url]
+      } else if (target.names.length === 1) {
+        urls = [
+          await window.ossBrowser.objects.signedUrl(
+            target.bucket,
+            target.names[0],
+            expires,
+            process || undefined
+          )
+        ]
+      } else {
+        urls = await window.ossBrowser.objects.signedUrls(target.bucket, target.names, expires)
+      }
+      if (modal.value !== 'share' || shareTarget.value !== target) return
+      if (signed && domain !== defaultDomain) {
+        urls = urls.map((url) => {
+          const address = new URL(url)
+          address.host = domain
+          return address.href
+        })
+      }
+      previewUrl.value = urls.join('\n')
+      localStorage.setItem(`oss-browser-domain:${profile}:${target.bucket}`, domain)
+    } catch (reason) {
+      if (modal.value === 'share' && shareTarget.value === target) {
+        previewUrl.value = ''
+        errorMessage.value = reason instanceof Error ? reason.message : String(reason)
+      }
+    } finally {
+      if (shareTarget.value === target) shareGenerating.value = false
     }
   }
 
   function updateAddressDomain(): void {
-    if (selectedDomain.value && currentBucket.value) {
+    if (selectedDomain.value && shareTarget.value) {
       localStorage.setItem(
-        `oss-browser-domain:${profileId()}:${currentBucket.value.name}`,
+        `oss-browser-domain:${profileId()}:${shareTarget.value.bucket}`,
         selectedDomain.value
       )
     }
@@ -1696,6 +1733,7 @@ export function useAppController() {
   }
 
   async function toggleMediaProcess(id: string): Promise<void> {
+    if (shareGenerating.value) return
     selectedMediaProcesses.value = selectedMediaProcesses.value.includes(id)
       ? selectedMediaProcesses.value.filter((item) => item !== id)
       : [...selectedMediaProcesses.value, id]
@@ -1703,8 +1741,13 @@ export function useAppController() {
   }
 
   async function copyShareUrl(): Promise<void> {
-    if (!previewUrl.value) return
-    await window.ossBrowser.system.writeClipboard(previewUrl.value)
+    const target = shareTarget.value
+    if (!target || !previewUrl.value || shareGenerating.value) return
+    const copied = await run(async () => {
+      await window.ossBrowser.system.writeClipboard(previewUrl.value)
+      return true
+    })
+    if (!copied || modal.value !== 'share' || shareTarget.value !== target) return
     shareCopied.value = true
     if (shareCopyTimer) clearTimeout(shareCopyTimer)
     shareCopyTimer = setTimeout(() => {
@@ -2018,6 +2061,8 @@ export function useAppController() {
     previewSaveError,
     shareNeedsExpiry,
     sharePreparing,
+    shareGenerating,
+    shareCount,
     shareCopied,
     ramUsers,
     ramAccessKeys,
@@ -2063,6 +2108,7 @@ export function useAppController() {
     authTask,
     browserTask,
     operationTask,
+    createFolderTask,
     cloudTask,
     settingsTask,
     anyPending,

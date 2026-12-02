@@ -8,6 +8,7 @@ import type {
   ObjectListResult
 } from '../../../shared/types'
 import { t } from '../i18n'
+import { countObjectGroups } from '../../../shared/object-groups'
 
 export interface Favorite {
   bucket: string
@@ -82,6 +83,7 @@ export function useFileBrowser(options: {
   filteredObjects: ComputedRef<ObjectInfo[]>
   filteredBuckets: ComputedRef<BucketInfo[]>
   pageCounts: ComputedRef<{ directories: number; files: number }>
+  objectGroupCounts: ComputedRef<Record<string, number> | null>
   reset: () => void
   loadAccountPreferences: () => void
   openInitialLocation: (availableBuckets: BucketInfo[], presetPath: string) => Promise<void>
@@ -129,6 +131,7 @@ export function useFileBrowser(options: {
   const searchScannedCount = ref(0)
   const searchError = ref('')
   const totalObjectCounts = ref({ directories: 0, files: 0 })
+  const groupCounts = ref<Record<string, number> | null>(null)
   const totalCountsLoading = ref(false)
   const totalCountsError = ref('')
   const bucketSearchText = ref('')
@@ -202,6 +205,9 @@ export function useFileBrowser(options: {
       : buckets.value
   })
   const pageCounts = computed(() => totalObjectCounts.value)
+  const objectGroupCounts = computed(() =>
+    totalCountsLoading.value || totalCountsError.value ? null : groupCounts.value
+  )
 
   function homeStorageKey(): string {
     return `oss-browser-home:${options.profileId()}`
@@ -290,6 +296,7 @@ export function useFileBrowser(options: {
     searchScannedCount.value = 0
     searchError.value = ''
     totalObjectCounts.value = { directories: 0, files: 0 }
+    groupCounts.value = null
     totalCountsLoading.value = false
     totalCountsError.value = ''
     bucketSearchText.value = ''
@@ -431,6 +438,7 @@ export function useFileBrowser(options: {
     searchScannedCount.value = 0
     searchError.value = ''
     totalObjectCounts.value = { directories: 0, files: 0 }
+    groupCounts.value = null
     totalCountsLoading.value = false
     totalCountsError.value = ''
     addressInput.value = ''
@@ -505,16 +513,6 @@ export function useFileBrowser(options: {
     )
   }
 
-  function countObjects(items: ObjectInfo[]): { directories: number; files: number } {
-    let directories = 0
-    let files = 0
-    for (const item of items) {
-      if (item.isDirectory) directories += 1
-      else files += 1
-    }
-    return { directories, files }
-  }
-
   function isCurrentLocation(bucketName: string, requestedPrefix: string): boolean {
     return currentBucket.value?.name === bucketName && prefix.value === requestedPrefix
   }
@@ -538,6 +536,13 @@ export function useFileBrowser(options: {
           directories: totalObjectCounts.value.directories + result.directories,
           files: totalObjectCounts.value.files + result.files
         }
+        if (groupCounts.value && result.groupCounts) {
+          for (const [key, count] of Object.entries(result.groupCounts)) {
+            groupCounts.value[key] = (groupCounts.value[key] || 0) + count
+          }
+        } else {
+          groupCounts.value = null
+        }
         nextMarker = following
       }
     } catch (reason) {
@@ -556,7 +561,10 @@ export function useFileBrowser(options: {
     marker: string | undefined
   ): void {
     const generation = ++countGeneration
-    totalObjectCounts.value = countObjects(firstPage)
+    const counts = countObjectGroups(firstPage)
+    const directories = counts.directories || 0
+    groupCounts.value = counts
+    totalObjectCounts.value = { directories, files: firstPage.length - directories }
     totalCountsError.value = ''
     totalCountsLoading.value = Boolean(marker)
     if (marker) void continueCountingObjects(bucketName, requestedPrefix, marker, generation)
@@ -632,6 +640,7 @@ export function useFileBrowser(options: {
     if (!append) {
       countGeneration += 1
       totalObjectCounts.value = { directories: 0, files: 0 }
+      groupCounts.value = null
       totalCountsLoading.value = false
       totalCountsError.value = ''
       resetObjectSearchState()
@@ -823,6 +832,7 @@ export function useFileBrowser(options: {
     filteredObjects,
     filteredBuckets,
     pageCounts,
+    objectGroupCounts,
     reset,
     loadAccountPreferences,
     openInitialLocation,

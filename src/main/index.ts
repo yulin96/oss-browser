@@ -424,6 +424,9 @@ function registerIpc(): void {
     (_event, bucket: string, name: string, expires: number, process?: string) =>
       oss.signedUrl(bucket, name, expires, process)
   )
+  ipcMain.handle('objects:signedUrls', (_event, bucket: string, names: string[], expires: number) =>
+    oss.signedUrls(bucket, names, expires)
+  )
   ipcMain.handle('objects:preparePreview', (_event, bucket: string, name: string) =>
     oss.prepareObjectPreview(bucket, name)
   )

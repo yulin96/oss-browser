@@ -42,6 +42,7 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { Transform, type Readable } from 'node:stream'
 import { DEFAULT_APP_SETTINGS, validateAppSettings } from '../shared/app-settings'
+import { countObjectGroups } from '../shared/object-groups'
 import { writeJsonFileAtomic } from './atomic-json-file'
 import type {
   AppSettings,
@@ -457,7 +458,10 @@ export class OssService {
   ): Promise<ObjectScanResult> {
     const page = await this.listObjectPage(bucket, prefix, marker, 1000)
     const normalizedKeyword = keyword?.trim().toLocaleLowerCase()
-    const directories = page.objects.reduce((count, item) => count + Number(item.isDirectory), 0)
+    const groupCounts = normalizedKeyword ? undefined : countObjectGroups(page.objects)
+    const directories = groupCounts
+      ? groupCounts.directories || 0
+      : page.objects.reduce((count, item) => count + Number(item.isDirectory), 0)
     return {
       matches: normalizedKeyword
         ? page.objects.filter((item) =>
@@ -466,6 +470,7 @@ export class OssService {
         : [],
       directories,
       files: page.objects.length - directories,
+      groupCounts,
       nextMarker: page.nextMarker,
       isTruncated: page.isTruncated
     }
@@ -978,6 +983,19 @@ export class OssService {
 
   signedUrl(bucket: string, name: string, expires: number, process?: string): string {
     return this.bucketClient(bucket).signatureUrl(name, { expires, process })
+  }
+
+  signedUrls(bucket: string, names: string[], expires: number): string[] {
+    if (
+      !Array.isArray(names) ||
+      !names.length ||
+      !names.every((name) => typeof name === 'string' && name)
+    ) {
+      throw new Error('请选择要生成链接的文件')
+    }
+    if (!Number.isSafeInteger(expires) || expires < 1) throw new Error('请输入有效的链接有效期')
+    const client = this.bucketClient(bucket)
+    return names.map((name) => client.signatureUrl(name, { expires }))
   }
 
   defaultObjectDomain(bucket: string): string {

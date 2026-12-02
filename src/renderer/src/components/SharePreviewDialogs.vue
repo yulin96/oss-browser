@@ -29,7 +29,10 @@ const {
   previewSaveError,
   shareNeedsExpiry,
   sharePreparing,
+  shareGenerating,
+  shareCount,
   shareCopied,
+  errorMessage,
   domainOptions,
   selectedDomain,
   cdnDomains,
@@ -252,15 +255,23 @@ function cacheTaskStatusClass(status: string): string {
     <Transition name="modal" appear>
       <ModalShell
         v-if="modal === 'share'"
-        :title="t('获取地址')"
+        :title="t(shareCount > 1 ? '批量复制链接' : '获取地址')"
         width="680px"
         @close="modal = null"
       >
-        <div v-if="sharePreparing" class="share-loading">{{ t('正在检查地址访问权限…') }}</div>
+        <div v-if="sharePreparing" class="share-loading" role="status">
+          {{ t(shareCount > 1 ? '正在加载访问域名…' : '正在检查地址访问权限…') }}
+        </div>
         <template v-else>
-          <label class="field-label">{{ t('访问域名') }}</label>
+          <ErrorMessage v-if="errorMessage" :message="errorMessage" />
+          <label class="field-label" for="share-domain">{{ t('访问域名') }}</label>
           <div class="select-wrap">
-            <select v-model="selectedDomain" @change="updateAddressDomain">
+            <select
+              id="share-domain"
+              v-model="selectedDomain"
+              :disabled="shareGenerating"
+              @change="updateAddressDomain"
+            >
               <option v-for="domain in domainOptions" :key="domain" :value="domain">
                 {{ domain }}
               </option>
@@ -268,9 +279,10 @@ function cacheTaskStatusClass(status: string): string {
           </div>
           <div v-if="shareNeedsExpiry && !previewUrl" class="share-expiry-step">
             <div>
-              <label class="field-label">{{ t('有效期（秒）') }}</label>
+              <label class="field-label" for="share-expiry">{{ t('有效期（秒）') }}</label>
               <div class="input-wrap">
                 <input
+                  id="share-expiry"
                   v-model.number="objectForm.expires"
                   type="number"
                   min="1"
@@ -278,23 +290,40 @@ function cacheTaskStatusClass(status: string): string {
                 />
               </div>
             </div>
-            <AppButton :label="t('生成')" tone="primary" @click="createShareLink" />
+            <AppButton
+              :label="t('生成')"
+              tone="primary"
+              :disabled="shareGenerating || !selectedDomain"
+              @click="createShareLink"
+            />
           </div>
 
           <template v-if="previewUrl">
-            <label class="field-label">{{ t('地址') }}</label>
+            <label class="field-label" for="share-addresses">
+              {{ shareCount > 1 ? t('{count} 条链接', { count: shareCount }) : t('地址') }}
+            </label>
             <div class="textarea-wrap share-address-input">
-              <textarea :value="previewUrl" rows="3" readonly />
+              <textarea
+                id="share-addresses"
+                :value="previewUrl"
+                :rows="shareCount > 1 ? 6 : 3"
+                readonly
+              />
               <AppButton
                 class="share-copy-button"
                 :class="{ 'is-copied': shareCopied }"
-                :label="shareCopied ? t('已复制') : t('复制')"
+                :label="t(shareCopied ? '已复制' : shareCount > 1 ? '复制全部链接' : '复制')"
                 :icon="shareCopied ? CircleCheck : Copy"
                 tone="default"
+                :disabled="shareGenerating"
                 @click="copyShareUrl"
               />
             </div>
-            <div v-if="previewType === 'image' || previewType === 'video'" class="share-media-row">
+            <span class="sr-only" role="status">{{ shareCopied ? t('已复制') : '' }}</span>
+            <div
+              v-if="shareCount === 1 && (previewType === 'image' || previewType === 'video')"
+              class="share-media-row"
+            >
               <span>{{ t('媒体处理') }}</span>
               <div
                 v-for="option in mediaProcessOptions"

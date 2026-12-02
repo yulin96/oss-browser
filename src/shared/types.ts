@@ -205,6 +205,7 @@ export interface ObjectScanResult {
   matches: ObjectInfo[]
   directories: number
   files: number
+  groupCounts?: Record<string, number>
   nextMarker?: string
   isTruncated: boolean
 }
@@ -356,6 +357,7 @@ export interface OssBrowserApi {
     setAcl: (bucket: string, name: string, acl: string) => Promise<void>
     setHeaders: (bucket: string, name: string, headers: ObjectHeaderChanges) => Promise<void>
     signedUrl: (bucket: string, name: string, expires: number, process?: string) => Promise<string>
+    signedUrls: (bucket: string, names: string[], expires: number) => Promise<string[]>
     defaultDomain: (bucket: string) => Promise<string>
     preparePreview: (bucket: string, name: string) => Promise<string>
     discardPreview: (url: string) => Promise<void>

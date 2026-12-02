@@ -68,6 +68,8 @@ const api: OssBrowserApi = {
       ipcRenderer.invoke('objects:setHeaders', bucket, name, headers),
     signedUrl: (bucket, name, expires, process) =>
       ipcRenderer.invoke('objects:signedUrl', bucket, name, expires, process),
+    signedUrls: (bucket, names, expires) =>
+      ipcRenderer.invoke('objects:signedUrls', bucket, names, expires),
     defaultDomain: (bucket) => ipcRenderer.invoke('objects:defaultDomain', bucket),
     preparePreview: (bucket, name) => ipcRenderer.invoke('objects:preparePreview', bucket, name),
     discardPreview: (url) => ipcRenderer.invoke('objects:discardPreview', url),

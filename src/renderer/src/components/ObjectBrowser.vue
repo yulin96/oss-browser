@@ -12,6 +12,7 @@ import {
   Upload
 } from '@lucide/vue'
 import type { ObjectInfo } from '../../../shared/types'
+import { objectGroupKey } from '../../../shared/object-groups'
 import type { AppController } from '../composables/useAppController'
 import { useMarqueeSelection } from '../composables/useMarqueeSelection'
 import { locale, storageClassLabel, t } from '../i18n'
@@ -56,7 +57,12 @@ interface ObjectGroup {
   key: string
   label: string
   items: ObjectInfo[]
+}
+
+interface SelectableGroup extends ObjectGroup {
   selection: boolean | 'mixed'
+  countLabel: string
+  partial: boolean
 }
 
 const selectionSurface = ref<HTMLElement | null>(null)
@@ -73,40 +79,37 @@ const objectGroups = computed(() => {
 
   const directories: ObjectInfo[] = []
   const withoutDate: ObjectInfo[] = []
-  const days = new Map<number, ObjectInfo[]>()
+  const days = new Map<string, ObjectInfo[]>()
 
   for (const item of filteredObjects.value) {
-    if (item.isDirectory) {
+    const key = objectGroupKey(item)
+    if (key === 'directories') {
       directories.push(item)
       continue
     }
-
-    const modified = item.lastModified ? new Date(item.lastModified) : null
-    if (!modified || Number.isNaN(modified.getTime())) {
+    if (key === 'without-date') {
       withoutDate.push(item)
       continue
     }
-
-    modified.setHours(0, 0, 0, 0)
-    const timestamp = modified.getTime()
-    const items = days.get(timestamp)
+    const items = days.get(key)
     if (items) items.push(item)
-    else days.set(timestamp, [item])
+    else days.set(key, [item])
   }
 
-  const groups: Omit<ObjectGroup, 'selection'>[] = []
+  const groups: ObjectGroup[] = []
   if (directories.length) {
     groups.push({ key: 'directories', label: t('文件夹'), items: directories })
   }
-  for (const [timestamp, items] of [...days.entries()].sort(([left], [right]) => right - left)) {
+  const dateFormat = new Intl.DateTimeFormat(locale.value, {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    weekday: 'short'
+  })
+  for (const [key, items] of [...days].sort(([left], [right]) => Number(right) - Number(left))) {
     groups.push({
-      key: `day-${timestamp}`,
-      label: new Intl.DateTimeFormat(locale.value, {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-        weekday: 'short'
-      }).format(timestamp),
+      key,
+      label: dateFormat.format(Number(key)),
       items
     })
   }
@@ -116,10 +119,28 @@ const objectGroups = computed(() => {
   return groups
 })
 
-const selectableGroups = computed<ObjectGroup[]>(() =>
+const selectableGroups = computed<SelectableGroup[]>(() =>
   objectGroups.value.map((group) => {
-    const count = group.items.filter((item) => selectedNames.value.has(item.name)).length
-    return { ...group, selection: count === group.items.length ? true : count ? 'mixed' : false }
+    const loaded = group.items.length
+    const selected = group.items.filter((item) => selectedNames.value.has(item.name)).length
+    const total = searchText.value.trim()
+      ? undefined
+      : fileBrowser.objectGroupCounts.value?.[group.key]
+    const partial =
+      !searchText.value.trim() &&
+      (total === undefined ? hasMoreObjects.value || !!fileBrowser.error.value : total > loaded)
+    const countLabel =
+      total !== undefined && total > loaded
+        ? t('已加载 {loaded}/{total} 个对象', { loaded, total })
+        : partial
+          ? t('已加载 {count} 个对象', { count: loaded })
+          : t('{count} 个对象', { count: loaded })
+    return {
+      ...group,
+      selection: selected === loaded ? true : selected ? 'mixed' : false,
+      countLabel,
+      partial
+    }
   })
 )
 
@@ -182,7 +203,7 @@ function selectCheckbox(item: ObjectInfo, event: MouseEvent): void {
   checkbox.checked = selectedNames.value.has(item.name)
 }
 
-function toggleGroup(group: ObjectGroup): void {
+function toggleGroup(group: SelectableGroup): void {
   const next = new Set(selectedNames.value)
   for (const item of group.items) {
     if (group.selection === true) next.delete(item.name)
@@ -255,7 +276,7 @@ function fileNameParts(item: ObjectInfo): {
               )
             "
             :title="
-              hasMoreObjects && !searchText
+              group.partial
                 ? t('选择范围为此组已加载的 {count} 项', { count: group.items.length })
                 : t(group.selection === true ? '取消选择此组全部对象' : '选择此组全部对象')
             "
@@ -273,7 +294,7 @@ function fileNameParts(item: ObjectInfo): {
               "
               :size="14"
             />
-            {{ t('{count} 个对象', { count: group.items.length }) }}
+            {{ group.countLabel }}
           </div>
         </div>
         <div
@@ -406,7 +427,7 @@ function fileNameParts(item: ObjectInfo): {
                 )
               "
               :title="
-                hasMoreObjects && !searchText
+                group.partial
                   ? t('选择范围为此组已加载的 {count} 项', { count: group.items.length })
                   : t(group.selection === true ? '取消选择此组全部对象' : '选择此组全部对象')
               "
@@ -424,7 +445,7 @@ function fileNameParts(item: ObjectInfo): {
                 "
                 :size="14"
               />
-              {{ t('{count} 个对象', { count: group.items.length }) }}
+              {{ group.countLabel }}
             </div>
           </div>
           <div class="object-grid">

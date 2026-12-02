@@ -14,6 +14,7 @@ import {
   FolderPlus,
   FolderUp,
   LayoutGrid,
+  Link,
   List,
   ListTree,
   Search,
@@ -113,6 +114,17 @@ const {
       :disabled="!selectedObjects.length"
       @click="copySelected"
     />
+    <AppTooltip
+      v-if="selectedObjects.filter((item) => !item.isDirectory).length > 1"
+      :label="t('批量复制链接')"
+    >
+      <AppButton
+        label=""
+        :aria-label="t('批量复制链接')"
+        :icon="Link"
+        @click="openModal('share')"
+      />
+    </AppTooltip>
     <div v-if="copyBuffer" class="paste-group">
       <AppButton
         :label="t('粘贴到此处')"
