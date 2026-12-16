@@ -252,7 +252,9 @@ async fn ram_pagination_and_sts_probe() {
     assert_eq!(users[1]["userName"], "two");
     let probes = f.cloud.probe().await.unwrap();
     assert_eq!(probes[3]["detail"], "RAMUser");
+    let endpoint = strv(&f.cloud.auth.read().unwrap()["endpoint"]).to_owned();
     let calls = f.mock.calls.lock().unwrap();
+    assert_eq!(calls[0].headers["host"], endpoint);
     assert_eq!(calls[0].headers["x-acs-security-token"], "session");
     assert!(
         calls[0].headers["authorization"]

@@ -72,12 +72,14 @@ pub fn canonical(headers: &Fields) -> String {
         .collect()
 }
 pub fn client() -> Result<Client> {
-    Client::builder()
+    let builder = Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(15))
-        .pool_max_idle_per_host(20)
-        .build()
-        .map_err(network)
+        .pool_max_idle_per_host(20);
+    // Local test servers must not go through system or environment proxies.
+    #[cfg(test)]
+    let builder = builder.no_proxy();
+    builder.build().map_err(network)
 }
 pub struct Cloud {
     pub http: Client,

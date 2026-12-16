@@ -87,7 +87,19 @@ impl Cloud {
             "sts" => "2015-04-01",
             _ => return Err("未知服务".into()),
         };
-        let host = format!("{service}.aliyuncs.com");
+        #[cfg(not(test))]
+        let (scheme, host) = ("https", format!("{service}.aliyuncs.com"));
+        #[cfg(test)]
+        let (scheme, host) = {
+            // Keep the signed Host and the request URL on the same loopback server.
+            let config = self.auth.read().unwrap();
+            let addr = required(&config["endpoint"])?
+                .parse::<std::net::SocketAddrV4>()
+                .ok()
+                .filter(|addr| addr.ip().is_loopback())
+                .ok_or("expected loopback mock")?;
+            ("http", addr.to_string())
+        };
         let form = action == "RefreshObjectCaches";
         let mut query_string = query(
             &params
@@ -123,16 +135,7 @@ impl Cloud {
             headers.insert("x-acs-security-token".into(), token.into());
         }
         authorize(&mut headers, &query_string, auth)?;
-        let mut url = format!("https://{host}/");
-        #[cfg(test)]
-        {
-            let endpoint = self.auth.read().unwrap();
-            let ep = required(&endpoint["endpoint"])?;
-            if !ep.starts_with("127.0.0.1:") {
-                return Err("expected mock".into());
-            }
-            url = format!("http://{ep}/");
-        }
+        let mut url = format!("{scheme}://{host}/");
         if !query_string.is_empty() {
             url.push('?');
             url.push_str(&query_string)
