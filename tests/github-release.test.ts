@@ -45,11 +45,15 @@ describe('GitHub release configuration', () => {
     expect(
       targets.map((job: { name: string; bundles: string }) => [job.name, job.bundles])
     ).toEqual([
-      ['macOS-arm64', 'dmg'],
-      ['macOS-x64', 'dmg'],
+      ['macOS-arm64', 'app,dmg'],
+      ['macOS-x64', 'app,dmg'],
       ['Windows-x64', 'nsis'],
       ['Linux-x64', 'appimage,deb']
     ])
+    const packaging = workflow.jobs.build.steps.find(
+      (step: { name: string }) => step.name === 'Package native application'
+    )
+    expect(packaging.run).toContain('pnpm build --bundles ${{ matrix.bundles }}')
     const steps = [...workflow.jobs.build.steps, ...workflow.jobs.release.steps]
     expect(
       steps
