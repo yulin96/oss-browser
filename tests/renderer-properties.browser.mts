@@ -216,6 +216,7 @@ describe('renderer regression properties', { timeout: 45_000 }, () => {
             }
           },
           files: {
+            onDrop: () => () => {},
             pickUpload: async () => ['/example.txt'],
             findUploadConflicts: async () => ({ id: 'preparation', conflicts: [] }),
             upload: async () => finishTransfer('upload', 'example.txt'),

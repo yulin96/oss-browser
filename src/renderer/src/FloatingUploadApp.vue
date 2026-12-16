@@ -16,7 +16,7 @@ const state = ref<FloatingUploadState>({
   total: 0
 })
 const dragActive = ref(false)
-let dragDepth = 0
+let removeDropListener: (() => void) | undefined
 let collapseTimer: ReturnType<typeof setTimeout> | undefined
 let removeStateListener: (() => void) | undefined
 let themeQuery: MediaQueryList | undefined
@@ -86,7 +86,6 @@ function scheduleCollapse(): void {
 }
 
 function handleDragEnter(): void {
-  dragDepth += 1
   dragActive.value = true
   if (collapseTimer) clearTimeout(collapseTimer)
   collapseTimer = undefined
@@ -94,18 +93,12 @@ function handleDragEnter(): void {
 }
 
 function handleDragLeave(): void {
-  dragDepth = Math.max(0, dragDepth - 1)
-  if (dragDepth) return
   dragActive.value = false
   scheduleCollapse()
 }
 
-async function handleDrop(event: DragEvent): Promise<void> {
-  dragDepth = 0
+async function handleDrop(paths: string[]): Promise<void> {
   dragActive.value = false
-  const paths = Array.from(event.dataTransfer?.files || [])
-    .map((file) => window.ossBrowser.files.getPathForFile(file))
-    .filter(Boolean)
   if (!paths.length) return
   try {
     await window.ossBrowser.floatingUpload.upload(paths)
@@ -120,7 +113,7 @@ async function startMove(event: PointerEvent): Promise<void> {
   if (event.button !== 0 || dragActive.value) return
   if (collapseTimer) clearTimeout(collapseTimer)
   collapseTimer = undefined
-  event.currentTarget instanceof HTMLElement &&
+  if (event.currentTarget instanceof HTMLElement)
     event.currentTarget.setPointerCapture(event.pointerId)
   await window.ossBrowser.floatingUpload.setExpanded(false, 0)
   moveStart = {
@@ -133,8 +126,8 @@ async function startMove(event: PointerEvent): Promise<void> {
 
 function move(event: PointerEvent): void {
   if (!moveStart) return
-  const x = moveStart.window.x + event.screenX - moveStart.pointerX
-  const y = moveStart.window.y + event.screenY - moveStart.pointerY
+  const x = moveStart.window.x + (event.screenX - moveStart.pointerX) * window.devicePixelRatio
+  const y = moveStart.window.y + (event.screenY - moveStart.pointerY) * window.devicePixelRatio
   if (
     Math.abs(event.screenX - moveStart.pointerX) + Math.abs(event.screenY - moveStart.pointerY) >
     3
@@ -157,6 +150,11 @@ function showContextMenu(): void {
 
 onMounted(async () => {
   applyTheme()
+  removeDropListener = window.ossBrowser.files.onDrop((paths, active) => {
+    if (active) handleDragEnter()
+    else if (paths) void handleDrop(paths)
+    else handleDragLeave()
+  })
   themeQuery = window.matchMedia('(prefers-color-scheme: dark)')
   themeQuery.addEventListener('change', applyTheme)
   removeStateListener = window.ossBrowser.floatingUpload.onState((nextState) => {
@@ -171,6 +169,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  removeDropListener?.()
   removeStateListener?.()
   themeQuery?.removeEventListener('change', applyTheme)
   if (collapseTimer) clearTimeout(collapseTimer)
@@ -189,10 +188,6 @@ onBeforeUnmount(() => {
     @mouseenter="expand"
     @mouseleave="scheduleCollapse"
     @contextmenu.prevent="showContextMenu"
-    @dragenter.prevent="handleDragEnter"
-    @dragover.prevent
-    @dragleave.prevent="handleDragLeave"
-    @drop.prevent="handleDrop"
   >
     <div class="floating-upload-control">
       <div

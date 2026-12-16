@@ -1,13 +1,13 @@
 # OSS Browser
 
-An independent, third-party desktop client for Alibaba Cloud Object Storage Service (OSS), built with Electron, Vue 3, and TypeScript.
+An independent, third-party desktop client for Alibaba Cloud Object Storage Service (OSS), built with Tauri 2, Rust, Vue 3, and TypeScript.
 
 This project is inspired by [Alibaba OSS Browser](https://github.com/aliyun/oss-browser) and is not an official Alibaba Cloud product.
 
 ## Features
 
 - AccessKey and STS login
-- Credentials protected by Electron `safeStorage`
+- Credentials protected by AES-256-GCM with an OS keyring key
 - Bucket, folder, and object creation, upload, download, copy, move, delete, and permission management
 - Direct navigation with `oss://bucket/path/` addresses
 - Per-account home locations and favorites
@@ -54,6 +54,8 @@ Requirements:
 
 - Node.js 24
 - pnpm 11
+- Stable Rust and the [Tauri desktop prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform
+- Linux requires Secret Service and the D-Bus development headers for keyring support.
 
 Install dependencies:
 
@@ -72,30 +74,27 @@ Run checks:
 ```bash
 pnpm typecheck
 pnpm lint
+pnpm test
+pnpm test:service
+cargo test --locked --manifest-path src-tauri/Cargo.toml
+pnpm exec playwright install chromium --only-shell
+pnpm test:renderer
 ```
+
+## Desktop architecture
+
+The Vue WebView uses a typed API in `src/renderer/src/desktop.ts`. The Rust host in
+`src-tauri` owns the windows, tray, dialogs, clipboard, path grants and updater.
+A private Node.js sidecar runs the Alibaba Cloud SDKs, transfer queues and file operations.
+Only the host connects to its standard streams. Media streams use short-lived opaque URLs
+on a loopback port. The Rust host performs authenticated encryption. The keyring key stays in the host.
+Restart `pnpm dev` after modifying the SDK service. Vite reloads renderer changes.
 
 ## Local Packaging
 
-Apple Silicon macOS:
-
-```bash
-pnpm build:mac:arm64
-```
-
-Intel and Apple Silicon macOS:
-
-```bash
-pnpm build:mac
-```
-
-Windows and Linux:
-
-```bash
-pnpm build:win
-pnpm build:linux
-```
-
-Packaged files are written to the `dist` directory.
+Use `pnpm build` on a native machine matching the target architecture. It supplies the
+sidecar bundle configuration and includes the local Node runtime. End users do not need Node.
+Tauri writes installers to `src-tauri/target/release/bundle`. The web output alone cannot run the app.
 
 ## Automated GitHub Releases
 
@@ -109,8 +108,12 @@ The workflow in [`.github/workflows/release.yml`](.github/workflows/release.yml)
 After every platform finishes successfully, the workflow creates a GitHub Release and uploads all packages to it.
 Installers and update manifests are hosted only on the public GitHub Releases page; releases no longer
 require OSS variables or credentials. New releases become public after their files have been uploaded.
-Windows and Linux keep in-app downloads and installation. On macOS, the app checks for updates and
-opens the matching ARM64 or x64 DMG on GitHub for manual installation.
+For signed Windows and Linux AppImage updates, set the GitHub repository variable
+`TAURI_UPDATER_PUBLIC_KEY` and secrets `TAURI_SIGNING_PRIVATE_KEY` and
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. The release job combines both signatures into
+`latest.json`. The app verifies the downloaded package before offering installation.
+Builds without an updater key and Linux DEB installs open GitHub for manual updates.
+macOS always opens the matching GitHub DMG in the browser.
 
 Older versions configured to check OSS must be upgraded manually once to switch to the GitHub update
 source.
@@ -154,12 +157,14 @@ The workflow also keeps the stable `oss-browser-latest-arm64.dmg` and
 
 ## Local Data and Permissions
 
+When upgrading from the Electron client, install the Tauri version manually and sign in again. Previous credentials, favorites, preferences and transfer checkpoints remain in the old data directory. They are not imported automatically.
+
 Saved credentials are encrypted with the operating system's secure storage. The application also stores account-specific home locations, favorites, display settings, and transfer checkpoints locally. The transfer list lasts for the current session.
 
 On macOS, application data is stored under:
 
 ```text
-~/Library/Application Support/oss-browser
+~/Library/Application Support/com.yulin96.ossbrowser
 ```
 
 Listing custom Bucket domains requires `oss:ListCname`. CDN refresh requires `cdn:RefreshObjectCaches` and may generate origin traffic.

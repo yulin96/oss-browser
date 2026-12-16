@@ -1,4 +1,4 @@
-import { app } from 'electron'
+import { dataDirectory } from './bridge'
 import { join } from 'node:path'
 import type { FloatingUploadTarget, FloatingWindowPosition } from '../shared/types'
 import { readJsonFile, writeJsonFileAtomic } from './atomic-json-file'
@@ -15,7 +15,7 @@ export class FloatingUploadStore {
   private mutationQueue: Promise<void> = Promise.resolve()
 
   private get path(): string {
-    return join(app.getPath('userData'), 'floating-upload.json')
+    return join(dataDirectory(), 'floating-upload.json')
   }
 
   async get(accountId: string): Promise<FloatingUploadAccountSettings> {

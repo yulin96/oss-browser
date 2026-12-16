@@ -1,5 +1,5 @@
 import OSS from 'ali-oss'
-import { app } from 'electron'
+import { dataDirectory } from './bridge'
 import {
   link,
   mkdtemp,
@@ -19,7 +19,7 @@ import { DEFAULT_APP_SETTINGS } from '../shared/app-settings'
 import type { AuthConfig, ObjectInfo, TransferItem } from '../shared/types'
 import { OssService } from './oss-service'
 
-vi.mock('electron', () => ({ app: { getPath: vi.fn(() => tmpdir()) }, nativeImage: {} }))
+vi.mock('./bridge', () => ({ dataDirectory: vi.fn(() => tmpdir()) }))
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
   return {
@@ -48,7 +48,7 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
 async function directory(): Promise<string> {
   const value = await mkdtemp(join(tmpdir(), 'oss-browser-regression-'))
   directories.push(value)
-  vi.mocked(app.getPath).mockReturnValue(value)
+  vi.mocked(dataDirectory).mockReturnValue(value)
   return value
 }
 
@@ -610,6 +610,30 @@ describe('region and HTTP header contracts', () => {
       if (region) state.bucketRegions.set('test-bucket', region)
       expect(service.defaultObjectDomain('test-bucket')).toBe(expected)
       expect(new URL(service.signedUrl('test-bucket', 'file.txt', 60)).host).toBe(expected)
+    }
+  )
+
+  it.each([undefined, 'repeat'])(
+    'rejects missing and cyclic bucket markers (%s)',
+    async (nextMarker) => {
+      const service = new OssService(vi.fn())
+      const page = { buckets: [], isTruncated: true, nextMarker }
+      const list = vi
+        .spyOn(OSS.prototype, 'listBuckets')
+        .mockResolvedValueOnce(page)
+        .mockResolvedValueOnce(page)
+        .mockRejectedValueOnce(new Error('unexpected page'))
+      await expect(
+        service.connect({
+          endpoint: 'oss-cn-hangzhou.aliyuncs.com',
+          endpointMode: 'public',
+          accessKeyId: 'test',
+          accessKeySecret: 'test',
+          secure: true,
+          remember: false
+        })
+      ).rejects.toThrow('无效的分页')
+      expect(list).toHaveBeenCalledTimes(nextMarker ? 2 : 1)
     }
   )
 

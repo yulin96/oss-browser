@@ -1,33 +1,56 @@
-import { readFile } from 'node:fs/promises'
+import { manifest } from '../scripts/release-assets.mjs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { mkdtemp, writeFile, rm, readFile } from 'node:fs/promises'
 import { parse } from 'yaml'
 import { describe, expect, it } from 'vitest'
 
 describe('GitHub release configuration', () => {
-  it('uses public GitHub updates and stable architecture-specific macOS package names', async () => {
-    const builder = parse(await readFile('electron-builder.yml', 'utf8'))
-    expect(builder.publish).toEqual({
-      provider: 'github',
-      owner: 'yulin96',
-      repo: 'oss-browser',
-      private: false,
-      releaseType: 'release'
-    })
-    expect(builder.mac.artifactName).toBe('${name}-${version}-${arch}.${ext}')
-    expect(builder.dmg.artifactName).toBe('${name}-${version}-${arch}.${ext}')
+  it('publishes only complete Windows and Linux update signatures', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'oss-update-'))
+    try {
+      await writeFile(join(dir, 'oss-browser-1.0.1-x64.exe.sig'), 'win-signature')
+      await expect(manifest('1.0.1', 'changes', dir)).rejects.toThrow()
+      await writeFile(join(dir, 'oss-browser-1.0.1-x64.AppImage.sig'), 'linux-signature')
+      const result = await manifest('1.0.1', 'changes', dir)
+      expect(result.platforms).toEqual({
+        'windows-x86_64': {
+          signature: 'win-signature',
+          url: 'https://github.com/yulin96/oss-browser/releases/download/v1.0.1/oss-browser-1.0.1-x64.exe'
+        },
+        'linux-x86_64': {
+          signature: 'linux-signature',
+          url: 'https://github.com/yulin96/oss-browser/releases/download/v1.0.1/oss-browser-1.0.1-x64.AppImage'
+        }
+      })
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 
-  it('publishes all platform update manifests and Homebrew aliases without OSS configuration', async () => {
+  it('uses GitHub for signed updates and keeps version in package.json', async () => {
+    const config = JSON.parse(await readFile('src-tauri/tauri.conf.json', 'utf8'))
+    expect(config.version).toBe('../package.json')
+    expect(config.plugins.updater.endpoints).toEqual([
+      'https://github.com/yulin96/oss-browser/releases/latest/download/latest.json'
+    ])
+    const bundle = JSON.parse(await readFile('src-tauri/bundle.json', 'utf8'))
+    expect(bundle.bundle.externalBin).toEqual(['../out/bin/oss-service'])
+    expect(bundle.bundle.resources['../out/service.cjs']).toBe('service.cjs')
+  })
+
+  it('builds both macOS architectures, Windows and Linux without OSS configuration', async () => {
     const workflow = parse(await readFile('.github/workflows/release.yml', 'utf8'))
     expect(workflow.permissions).toEqual({ contents: 'write' })
     const targets = workflow.jobs.build.strategy.matrix.include
-    expect(targets).toHaveLength(3)
-    expect(targets[0].os).not.toMatch(/^macos-14(?:$|-)/)
-    expect(targets[0].command).toContain('--mac dmg zip --arm64 --x64 --publish never')
-    expect(targets[1].command).toContain('--win nsis zip --x64 --publish never')
-    expect(targets[2].command).toContain('--linux AppImage deb --x64 --publish never')
-    expect(targets[0].files.split('\n')).toContain('dist/latest-mac.yml')
-    expect(targets[1].files.split('\n')).toContain('dist/latest.yml')
-    expect(targets[2].files.split('\n')).toContain('dist/latest-linux.yml')
+    expect(
+      targets.map((job: { name: string; bundles: string }) => [job.name, job.bundles])
+    ).toEqual([
+      ['macOS-arm64', 'dmg'],
+      ['macOS-x64', 'dmg'],
+      ['Windows-x64', 'nsis'],
+      ['Linux-x64', 'appimage,deb']
+    ])
     const steps = [...workflow.jobs.build.steps, ...workflow.jobs.release.steps]
     expect(
       steps

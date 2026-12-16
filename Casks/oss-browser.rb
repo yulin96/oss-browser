@@ -22,5 +22,8 @@ cask "oss-browser" do
         args: ["-dr", "com.apple.quarantine", "{{appdir}}/OSS Browser.app"]
   end
 
-  zap trash: "~/Library/Application Support/oss-browser"
+  zap trash: [
+    "~/Library/Application Support/com.yulin96.ossbrowser",
+    "~/Library/WebKit/com.yulin96.ossbrowser",
+  ]
 end

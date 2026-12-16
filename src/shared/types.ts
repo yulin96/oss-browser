@@ -266,6 +266,7 @@ export type UpdateStatus =
   | 'unsupported'
 
 export interface UpdateState {
+  manual?: boolean
   status: UpdateStatus
   version?: string
   percent?: number
@@ -376,7 +377,7 @@ export interface OssBrowserApi {
     quota: (domainName: string) => Promise<CacheRefreshQuota>
   }
   files: {
-    getPathForFile: (file: File) => string
+    onDrop: (listener: (paths: string[] | null, active: boolean) => void) => () => void
     pickUpload: (kind: 'files' | 'folder') => Promise<string[]>
     pickDownloadFolder: () => Promise<string | null>
     findUploadConflicts: (

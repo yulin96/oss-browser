@@ -7,10 +7,10 @@ defineProps<{ platform: AppPlatform }>()
 </script>
 
 <template>
-  <header class="window-titlebar" :class="`is-${platform}`">
-    <div class="window-titlebar-brand">
-      <img :src="appIcon" alt="" />
-      <span>OSS Browser</span>
+  <header data-tauri-drag-region class="window-titlebar" :class="`is-${platform}`">
+    <div data-tauri-drag-region class="window-titlebar-brand">
+      <img data-tauri-drag-region draggable="false" :src="appIcon" alt="" />
+      <span data-tauri-drag-region>OSS Browser</span>
     </div>
     <WindowControls :platform="platform" />
   </header>

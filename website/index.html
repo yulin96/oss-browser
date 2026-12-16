@@ -5,21 +5,21 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="OSS Browser 是基于 Electron、Vue 3 与 TypeScript 构建的第三方阿里云 OSS 桌面客户端，支持对象管理、分片传输、预览、权限与 CDN 操作。"
+      content="OSS Browser 是基于 Tauri、Vue 3 与 TypeScript 构建的第三方阿里云 OSS 桌面客户端，支持对象管理、分片传输、预览、权限与 CDN 操作。"
     />
     <meta name="theme-color" content="#0b0f0d" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="OSS Browser — 开源阿里云 OSS 桌面客户端" />
     <meta
       property="og:description"
-      content="基于 Electron、Vue 3 与 TypeScript 构建的第三方 OSS 桌面客户端。"
+      content="基于 Tauri、Vue 3 与 TypeScript 构建的第三方 OSS 桌面客户端。"
     />
     <meta property="og:image" content="./og.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="OSS Browser — 开源阿里云 OSS 桌面客户端" />
     <meta
       name="twitter:description"
-      content="基于 Electron、Vue 3 与 TypeScript 构建的第三方 OSS 桌面客户端。"
+      content="基于 Tauri、Vue 3 与 TypeScript 构建的第三方 OSS 桌面客户端。"
     />
     <meta name="twitter:image" content="./og.png" />
     <title>OSS Browser — 开源阿里云 OSS 桌面客户端</title>
@@ -63,7 +63,7 @@
             <p class="hero-lead">
               面向开发、运维和云资源管理场景，提供 Bucket
               与对象管理、分片传输、文件预览、临时链接、CDN 刷新和 RAM 用户管理。项目基于
-              Electron、Vue 3 与 TypeScript 构建。
+              Tauri、Vue 3 与 TypeScript 构建。
             </p>
             <div class="hero-actions">
               <a
@@ -150,7 +150,7 @@
 
       <section class="proof-strip" aria-label="产品亮点">
         <div class="container proof-grid">
-          <div><strong>Electron</strong><span>跨平台桌面运行时</span></div>
+          <div><strong>Tauri</strong><span>跨平台桌面运行时</span></div>
           <div><strong>Vue 3</strong><span>前端界面与交互</span></div>
           <div><strong>TypeScript</strong><span>完整类型检查</span></div>
           <div><strong>MIT</strong><span>开源许可</span></div>
@@ -272,29 +272,29 @@
             <div class="eyebrow"><span></span> 实现方式</div>
             <h2>项目说明</h2>
             <p>
-              这是一个可本地运行、可自行构建的 Electron
+              这是一个可本地运行、可自行构建的 Tauri
               项目。仓库包含应用源码、打包配置和跨平台发布工作流。
             </p>
           </div>
           <div class="implementation-grid">
             <article>
               <code>01 / STACK</code>
-              <h3>Electron + Vue 3 + TypeScript</h3>
+              <h3>Tauri + Vue 3 + TypeScript</h3>
               <p>
-                Electron 提供桌面能力，Vue 3 负责渲染界面，TypeScript
-                用于主进程、预加载脚本与渲染进程代码。
+                Tauri 提供桌面能力，Vue 3 负责渲染界面，TypeScript
+                用于阿里云 SDK 服务与界面代码。
               </p>
             </article>
             <article>
               <code>02 / PROCESS</code>
-              <h3>主进程隔离系统能力</h3>
-              <p>OSS 请求、凭证访问和文件系统操作保留在主进程，通过受控的预加载接口提供给界面。</p>
+              <h3>桌面权限隔离</h3>
+              <p>OSS 请求、凭证访问和文件系统操作由 Rust 主进程和独立服务执行，界面通过受限命令调用。</p>
             </article>
             <article>
               <code>03 / LOCAL DATA</code>
               <h3>账号数据保存在本地</h3>
               <p>
-                首页位置和收藏按账号存储，保存的凭证由 Electron safeStorage 保护。
+                首页位置和收藏按账号存储，保存的凭证由 系统密钥环 保护。
               </p>
             </article>
             <article>
@@ -323,9 +323,7 @@
             <div class="eyebrow eyebrow-light"><span></span> 本地安全边界</div>
             <h2>凭证与本地数据处理</h2>
             <p>
-              保存的凭证通过 Electron
-              <code>safeStorage</code>
-              调用操作系统密钥存储能力加密。首页和收藏按账号保存，显示设置与传输断点也保存在本机。传输记录仅在当前会话中显示。
+              保存的凭证使用 AES-GCM 加密，密钥由系统密钥环保管。首页和收藏按账号保存，显示设置与传输断点也保存在本机。传输记录仅在当前会话中显示。
             </p>
             <div class="security-note">
               OSS Browser 是独立维护的第三方项目，并非阿里云官方客户端。发布包由仓库中的 GitHub
@@ -341,12 +339,12 @@
             </div>
             <div>
               <i>02</i
-              ><span><strong>进程能力隔离</strong><small>OSS 与系统操作保留在主进程</small></span>
+              ><span><strong>进程能力隔离</strong><small>界面无法直接访问 Node.js</small></span>
             </div>
             <div>
               <i>03</i
               ><span
-                ><strong>开放源代码</strong><small>主进程、预加载与界面代码均可审查</small></span
+                ><strong>开放源代码</strong><small>主进程、独立服务与界面代码均可审查</small></span
               >
             </div>
           </div>
@@ -382,7 +380,7 @@
           <img src="./assets/icon.png" alt="" width="36" height="36" />
           <span>OSS Browser</span>
         </div>
-        <p>第三方 Electron 客户端，受 Alibaba OSS Browser 项目启发。</p>
+        <p>第三方 Tauri 客户端，受 Alibaba OSS Browser 项目启发。</p>
         <div class="footer-links">
           <a href="https://github.com/yulin96/oss-browser" target="_blank" rel="noreferrer">源码</a>
           <a href="https://github.com/yulin96/oss-browser/issues" target="_blank" rel="noreferrer"

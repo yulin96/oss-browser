@@ -10,7 +10,7 @@ web
 
 ## Product Purpose
 
-作为一个现代化的阿里云 OSS 桌面客户端，重构并升级旧版 oss-browser。它旨在通过现代前端技术（Electron, Vue 3, Tailwind CSS）提供更安全、更快速、体验更优秀的文件管理、权限管理、CDN 刷新、RAM 角色管理等全套 OSS 存储桶操作，且针对 macOS（特别是 Apple Silicon）进行首要优化，同时提供跨平台包支持。
+作为一个现代化的阿里云 OSS 桌面客户端，重构并升级旧版 oss-browser。它旨在通过现代前端技术（Tauri 2, Rust, Vue 3, Tailwind CSS）提供更安全、更快速、体验更优秀的文件管理、权限管理、CDN 刷新、RAM 角色管理等全套 OSS 存储桶操作，且针对 macOS（特别是 Apple Silicon）进行首要优化，同时提供跨平台包支持。
 
 ## Positioning
 
@@ -27,7 +27,7 @@ web
 
 ## Design Principles
 
-- **安全第一**：敏感凭证只通过 ProfileStore 和 Electron safeStorage 存储，绝不泄露在 LocalStorage 或日志中。
+- **安全第一**：敏感凭证只通过 ProfileStore 和 系统密钥环 存储，绝不泄露在 LocalStorage 或日志中。
 - **纯粹聚焦**：文件区域全屏展示，无常驻侧边栏；保证路径输入、历史导航及核心操作的直觉与高效。
 - **高保真反馈**：使用 div 构建统一的按钮和输入框包裹层，不使用 native button，保证复杂状态下的定制样式不破裂。
 - **平台契合**：首要适配 Apple Silicon macOS，图标、弹窗尺寸等均遵循现代 macOS 桌面软件的高级质感。

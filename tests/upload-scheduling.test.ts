@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { Readable } from 'node:stream'
 import { afterEach, expect, it, vi } from 'vitest'
 
-vi.mock('electron', () => ({ app: { getPath: () => tmpdir() }, nativeImage: {} }))
+vi.mock('../src/main/bridge',()=>({dataDirectory:()=>tmpdir()}))
 
 import { OssService } from '../src/main/oss-service'
 import { DEFAULT_APP_SETTINGS } from '../src/shared/app-settings'

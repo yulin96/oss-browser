@@ -1,43 +1,28 @@
 import { readFile } from 'node:fs/promises'
-import type { IpcMainInvokeEvent } from 'electron'
-import { describe, expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 
-const { openExternal } = vi.hoisted(() => ({ openExternal: vi.fn() }))
-
-vi.mock('@electron-toolkit/utils', () => ({ is: { dev: false } }))
-vi.mock('electron', () => ({ shell: { openExternal } }))
-
-import { assertTrustedIpcSender, openExternalUrl } from '../src/main/window-security'
-
-describe('window security', () => {
-  it('registers exactly one main-process handler for every preload invocation', async () => {
-    const [main, preload] = await Promise.all([
-      readFile(new URL('../src/main/index.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../src/preload/index.ts', import.meta.url), 'utf8')
-    ])
-    const handlers = [...main.matchAll(/\bipcMain\.handle\(\s*'([^']+)'/g)].map((match) => match[1])
-    const invocations = [...preload.matchAll(/\bipcRenderer\.invoke\(\s*'([^']+)'/g)].map(
-      (match) => match[1]
+it('routes all desktop calls to the service or a native handler', async () => {
+  const [service, desktop, host] = await Promise.all(
+    ['src/main/index.ts', 'src/renderer/src/desktop.ts', 'src-tauri/src/main.rs'].map((path) =>
+      readFile(path, 'utf8')
     )
-    expect(handlers.length).toBeGreaterThan(0)
-    expect(handlers.sort()).toEqual([...new Set(invocations)].sort())
-  })
-
-  it('rejects IPC from a remote main frame', () => {
-    const frame = { url: 'https://attacker.example/preview' }
-    const event = {
-      senderFrame: frame,
-      sender: { mainFrame: frame }
-    } as unknown as IpcMainInvokeEvent
-
-    expect(() => assertTrustedIpcSender(event)).toThrow('拒绝来自非受信页面的操作')
-  })
-
-  it('only opens HTTP and HTTPS external URLs', async () => {
-    await expect(openExternalUrl('file:///tmp/secret')).rejects.toThrow(
-      '仅允许打开 HTTP 或 HTTPS 地址'
-    )
-    await openExternalUrl('https://github.com/yulin96/oss-browser')
-    expect(openExternal).toHaveBeenCalledWith('https://github.com/yulin96/oss-browser')
-  })
+  )
+  const handlers = [...service.matchAll(/'([\w-]+:\w+)':/g)].map((match) => match[1])
+  const calls = [...desktop.matchAll(/\bcall\(\s*'([^']+)'/g)].map((match) => match[1])
+  expect(calls.length).toBeGreaterThan(60)
+  expect(handlers.length).toBe(new Set(handlers).size)
+  for (const channel of calls) {
+    if (!handlers.includes(channel)) expect(host).toContain('"' + channel + '"')
+  }
+  expect(handlers.filter((h) => !calls.includes(h))).toEqual(['floating-upload:useTarget'])
+  expect(calls).not.toContain('open-profiles')
+  expect(calls).not.toContain('seal-profile')
+})
+it('keeps native plugins inaccessible to webview scripts', async () => {
+  for (const label of ['main', 'floating']) {
+    const scope = JSON.parse(await readFile('src-tauri/capabilities/' + label + '.json', 'utf8'))
+    expect(scope.windows).toEqual([label])
+    for (const permission of scope.permissions)
+      expect(permission).toMatch(/^core:(event|window):allow-/)
+  }
 })

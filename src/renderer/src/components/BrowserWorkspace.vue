@@ -40,9 +40,6 @@ const {
   deleteBucket,
   dragActive,
   openEmptyContextMenu,
-  handleDragEnter,
-  handleDragLeave,
-  handleDrop,
   contextMenu,
   selectedObjects,
   handleObjectAction,
@@ -109,10 +106,6 @@ const {
       class="content"
       :class="{ 'drag-active': dragActive }"
       @contextmenu="openEmptyContextMenu"
-      @dragenter.prevent="handleDragEnter"
-      @dragover.prevent
-      @dragleave.prevent="handleDragLeave"
-      @drop.prevent="handleDrop"
     >
       <BrowserNavigation :controller="controller" />
       <BrowserToolbar :controller="controller" />

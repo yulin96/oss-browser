@@ -6,10 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import OSS from 'ali-oss'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('electron', () => ({
-  app: { getPath: () => tmpdir() },
-  nativeImage: { createFromPath: vi.fn() }
-}))
+vi.mock('../src/main/bridge', () => ({ dataDirectory: () => tmpdir() }))
 
 import { OssService } from '../src/main/oss-service'
 import { DEFAULT_APP_SETTINGS } from '../src/shared/app-settings'
@@ -178,7 +175,10 @@ describe('OssService object previews', () => {
           )
         }
       })
-      const token = new URL(service.prepareObjectPreview('bucket', 'fixture.pdf')).pathname.slice(1)
+      service.previewOrigin = 'http://127.0.0.1:4567'
+      const token = new URL(service.prepareObjectPreview('bucket', 'fixture.pdf')).pathname
+        .split('/')
+        .at(-1)!
 
       clock.mockReturnValue(1000 + elapsed)
       for (const method of ['HEAD', 'GET']) {
@@ -206,10 +206,11 @@ describe('OssService object previews', () => {
     }
     useClients(service, { bucket: client })
 
+    service.previewOrigin = 'http://127.0.0.1:4567'
     const previewUrl = service.prepareObjectPreview('bucket', 'private.pdf')
-    const token = new URL(previewUrl).pathname.slice(1)
+    const token = new URL(previewUrl).pathname.split('/').at(-1)!
 
-    expect(previewUrl).toMatch(/^oss-browser-media:\/\/object\/[0-9a-f-]+$/)
+    expect(previewUrl).toMatch(/^http:\/\/127\.0\.0\.1:4567\/object\/[0-9a-f-]+$/)
     expect(previewUrl).not.toContain('private.pdf')
     expect(service.resolveObjectPreview(token)).toBe(
       'https://bucket.example/private.pdf?signature=secret'

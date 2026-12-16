@@ -4,14 +4,7 @@ import type { OssService } from './oss-service'
 import type { FloatingUploadStore } from './floating-upload-store'
 import type { FloatingUploadTarget } from '../shared/types'
 
-vi.mock('@electron-toolkit/utils', () => ({ is: { dev: false } }))
-vi.mock('electron', () => ({
-  BrowserWindow: { getAllWindows: () => [] },
-  Menu: {},
-  Tray: {},
-  nativeImage: {},
-  screen: {}
-}))
+vi.mock('./bridge', () => ({ native: vi.fn(), emit: vi.fn() }))
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -22,10 +15,7 @@ describe('floating upload account ownership', () => {
   it('keeps the chosen interface language when switching accounts', async () => {
     const manager = new FloatingUploadManager(
       {} as OssService,
-      { get: vi.fn().mockResolvedValue({ enabled: false }) } as unknown as FloatingUploadStore,
-      () => null,
-      vi.fn(),
-      vi.fn()
+      { get: vi.fn().mockResolvedValue({ enabled: false }) } as unknown as FloatingUploadStore
     )
     manager.setLocale('en-US')
     await manager.setAccount('A')
@@ -46,10 +36,7 @@ describe('floating upload account ownership', () => {
       .mockResolvedValueOnce({ target: newTarget, enabled: false })
     const manager = new FloatingUploadManager(
       {} as OssService,
-      { get } as unknown as FloatingUploadStore,
-      () => null,
-      vi.fn(),
-      vi.fn()
+      { get } as unknown as FloatingUploadStore
     )
     const old = manager.setAccount('A')
     await manager.setAccount('B')
@@ -69,10 +56,7 @@ describe('floating upload account ownership', () => {
       {
         get: async () => ({ target: oldTarget, enabled: false }),
         update: vi.fn()
-      } as unknown as FloatingUploadStore,
-      () => null,
-      vi.fn(),
-      vi.fn()
+      } as unknown as FloatingUploadStore
     )
     await manager.setAccount('A')
     await manager.upload(['/tmp/file.txt'])
@@ -109,10 +93,7 @@ describe('floating upload account ownership', () => {
     }
     const manager = new FloatingUploadManager(
       oss as unknown as OssService,
-      { get } as unknown as FloatingUploadStore,
-      () => null,
-      vi.fn(),
-      vi.fn()
+      { get } as unknown as FloatingUploadStore
     )
     await manager.setAccount('A')
     const upload = manager.upload(['/tmp/old-file.txt'])

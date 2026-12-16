@@ -25,9 +25,6 @@ const {
   retryFailedTransfers,
   retryTransfer,
   confirmDeleteAllTransfers,
-  handleDragEnter,
-  handleDragLeave,
-  handleDrop,
   cancelTransfer,
   confirmRestartUpload
 } = props.controller
@@ -56,13 +53,7 @@ function handleKeydown(event: KeyboardEvent): void {
 
 <template>
   <div class="transfer-layer">
-    <aside
-      class="transfer-panel"
-      @dragenter.prevent.stop="handleDragEnter"
-      @dragover.prevent.stop
-      @dragleave.prevent.stop="handleDragLeave"
-      @drop.prevent.stop="handleDrop"
-    >
+    <aside class="transfer-panel">
       <div class="transfer-head">
         <div class="transfer-head-row">
           <div

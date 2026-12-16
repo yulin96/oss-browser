@@ -19,7 +19,7 @@ import RamClient, {
 } from '@alicloud/ram20150501'
 import StsClient from '@alicloud/sts20150401'
 import OSS from 'ali-oss'
-import { app, nativeImage } from 'electron'
+import { dataDirectory } from './bridge'
 import mime from 'mime'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants, createReadStream, type Dirent, type Stats } from 'node:fs'
@@ -69,6 +69,12 @@ import type {
   UploadOptions,
   UploadPreparation
 } from '../shared/types'
+
+function requireNewMarker(seen: Set<string>, marker?: string): string {
+  if (!marker || seen.has(marker)) throw new Error('服务器返回无效的分页信息，请刷新后重试')
+  seen.add(marker)
+  return marker
+}
 
 type TransferReporter = (item: TransferItem) => void
 type OssClient = InstanceType<typeof OSS>
@@ -169,6 +175,8 @@ export class OssService {
   private readonly activeDownloadPaths = new Set<string>()
   private readonly uploadTargets = new Map<string, UploadTarget>()
   private readonly pendingTextSaves = new Map<string, Promise<string>>()
+
+  previewOrigin = ''
 
   constructor(
     private readonly reportTransfer: TransferReporter,
@@ -280,6 +288,7 @@ export class OssService {
     const generation = this.transferGeneration
     const client = this.ramClient()
     const users: RamUser[] = []
+    const seen = new Set<string>()
     let marker: string | undefined
     do {
       const { body } = await client.listUsers(new ListUsersRequest({ marker, maxItems: 1000 }))
@@ -292,7 +301,7 @@ export class OssService {
           createDate: user.createDate
         })
       }
-      marker = body?.isTruncated ? body.marker : undefined
+      marker = body?.isTruncated ? requireNewMarker(seen, body.marker) : undefined
     } while (marker)
     return users
   }
@@ -377,6 +386,7 @@ export class OssService {
     const generation = this.transferGeneration
     const client = this.client()
     const buckets: BucketInfo[] = []
+    const seen = new Set<string>()
     let marker: string | undefined
     do {
       const result = await client.listBuckets(marker ? { marker } : {})
@@ -384,7 +394,7 @@ export class OssService {
       for (const { name, region, creationDate, storageClass } of result.buckets || []) {
         buckets.push({ name, region, creationDate, storageClass })
       }
-      marker = result.isTruncated ? result.nextMarker : undefined
+      marker = result.isTruncated ? requireNewMarker(seen, result.nextMarker) : undefined
     } while (marker)
     this.bucketRegions.clear()
     for (const bucket of buckets) {
@@ -1010,7 +1020,7 @@ export class OssService {
       headUrl: client.signatureUrl(name, { expires: 900, method: 'HEAD' }),
       expiresAt: Date.now() + 15 * 60 * 1000
     })
-    return `oss-browser-media://object/${token}`
+    return `${this.previewOrigin}/object/${token}`
   }
 
   resolveObjectPreview(token: string, method = 'GET'): string | undefined {
@@ -1080,6 +1090,8 @@ export class OssService {
   async listMultipart(bucket: string): Promise<MultipartUploadInfo[]> {
     const client = this.bucketClient(bucket)
     const uploads: MultipartUploadInfo[] = []
+    const generation = this.transferGeneration
+    const seen = new Set<string>()
     let keyMarker: string | undefined
     let uploadIdMarker: string | undefined
     do {
@@ -1088,6 +1100,7 @@ export class OssService {
         'key-marker': keyMarker,
         'upload-id-marker': uploadIdMarker
       })
+      this.assertCurrentSession(generation)
       uploads.push(
         ...(result.uploads || []).map((upload) => ({
           name: upload.name,
@@ -1098,6 +1111,10 @@ export class OssService {
       if (!result.isTruncated) break
       keyMarker = result.nextKeyMarker
       uploadIdMarker = result.nextUploadIdMarker
+      requireNewMarker(
+        seen,
+        keyMarker || uploadIdMarker ? JSON.stringify([keyMarker, uploadIdMarker]) : undefined
+      )
     } while (keyMarker || uploadIdMarker)
     return uploads
   }
@@ -1191,36 +1208,22 @@ export class OssService {
     const conflicts = files.flatMap((file) => {
       if (!conflictNames.has(file.name)) return []
       const conflict: UploadConflict = { name: file.name, displayName: file.relativePath }
-      if (/\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name)) {
-        const image = nativeImage.createFromPath(file.localPath)
-        if (!image.isEmpty()) {
-          const { width, height } = image.getSize()
-          const scale = Math.min(480 / width, 320 / height, 1)
-          const preview =
-            scale < 1
-              ? image.resize({
-                  width: Math.max(1, Math.round(width * scale)),
-                  height: Math.max(1, Math.round(height * scale)),
-                  quality: 'good'
-                })
-              : image
-          conflict.incomingPreviewUrl = preview.toDataURL()
-          conflict.previewType = 'image'
-          conflict.existingPreviewUrl = client.signatureUrl(file.name, {
-            expires: 300,
-            process: 'image/resize,m_lfit,w_480,h_320/quality,q_80'
-          })
-        }
-      } else if (/\.(mp4|mov|mkv|webm|avi|m4v|flv|wmv|mpeg|mpg)$/i.test(file.name)) {
+      const image = /\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name)
+      if (image || /\.(mp4|mov|mkv|webm|avi|m4v|flv|wmv|mpeg|mpg)$/i.test(file.name)) {
         const previewToken = randomUUID()
         previewTokens.push(previewToken)
         this.localMediaPreviews.set(previewToken, {
           localPath: file.localPath,
           expiresAt: Date.now() + 60 * 60 * 1000
         })
-        conflict.previewType = 'video'
-        conflict.existingPreviewUrl = client.signatureUrl(file.name, { expires: 3600 })
-        conflict.incomingPreviewUrl = `oss-browser-media://upload/${previewToken}`
+        conflict.previewType = image ? 'image' : 'video'
+        conflict.existingPreviewUrl = client.signatureUrl(
+          file.name,
+          image
+            ? { expires: 300, process: 'image/resize,m_lfit,w_480,h_320/quality,q_80' }
+            : { expires: 3600 }
+        )
+        conflict.incomingPreviewUrl = `${this.previewOrigin}/upload/${previewToken}`
       }
       return [conflict]
     })
@@ -1730,11 +1733,7 @@ export class OssService {
           const identity = createHash('sha256')
             .update(JSON.stringify([...account, bucket, object.name, targetPath]))
             .digest('hex')
-          const checkpointPath = join(
-            app.getPath('userData'),
-            'download-checkpoints',
-            `${identity}.json`
-          )
+          const checkpointPath = join(dataDirectory(), 'download-checkpoints', `${identity}.json`)
           await mkdir(dirname(checkpointPath), { recursive: true })
           const metadata = await client.getObjectMeta(object.name)
           this.assertCurrentSession(generation)
@@ -2006,7 +2005,7 @@ export class OssService {
       accessKeyId: this.auth.accessKeyId,
       accessKeySecret: this.auth.accessKeySecret,
       stsToken: this.auth.stsToken,
-      endpoint,
+      endpoint: `${this.auth.secure ? 'https' : 'http'}://${endpoint}`,
       secure: this.auth.secure,
       cname: !region && this.auth.endpointMode === 'cname',
       ...(region ? { region } : {}),
@@ -2086,13 +2085,14 @@ export class OssService {
 
   private async *listObjectNamePages(client: OssClient, prefix: string): AsyncGenerator<string[]> {
     const generation = this.transferGeneration
+    const seen = new Set<string>()
     let marker: string | undefined
     do {
       this.assertCurrentSession(generation)
       const result = await client.list({ prefix, marker, 'max-keys': 1000 })
       this.assertCurrentSession(generation)
       yield (result.objects || []).map((object) => object.name)
-      marker = result.isTruncated ? result.nextMarker : undefined
+      marker = result.isTruncated ? requireNewMarker(seen, result.nextMarker) : undefined
     } while (marker)
   }
 
@@ -2296,7 +2296,7 @@ export class OssService {
     const hash = createHash('sha256')
       .update(`${this.auth?.endpoint}\n${this.auth?.accessKeyId}\n${bucket}\n${name}\n${localPath}`)
       .digest('hex')
-    return join(app.getPath('userData'), 'upload-checkpoints', `${hash}.json`)
+    return join(dataDirectory(), 'upload-checkpoints', `${hash}.json`)
   }
 
   private async readUploadCheckpoint(

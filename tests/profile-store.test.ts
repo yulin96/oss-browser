@@ -1,19 +1,21 @@
 import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises'
-import { safeStorage } from 'electron'
+import { native } from '../src/main/bridge'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({ userData: '' }))
 
-vi.mock('electron', () => ({
-  app: { getPath: () => state.userData },
-  safeStorage: {
-    isEncryptionAvailable: () => true,
-    getSelectedStorageBackend: () => 'gnome_libsecret',
-    encryptString: (value: string) => Buffer.from(value, 'utf8'),
-    decryptString: (value: Buffer) => value.toString('utf8')
-  }
+vi.mock('../src/main/bridge', () => ({
+  dataDirectory: () => state.userData,
+  native: vi.fn(async (action, data) => {
+    if (action === 'seal-profile')
+      return Buffer.from(JSON.stringify(data.config)).toString('base64')
+    return data.map(({ id, label, encryptedConfig }) => {
+      if (encryptedConfig === 'invalid') throw new Error(label)
+      return { id, label, config: JSON.parse(Buffer.from(encryptedConfig, 'base64').toString()) }
+    })
+  })
 }))
 
 import { ProfileStore } from '../src/main/profile-store'
@@ -30,11 +32,10 @@ afterEach(async () => {
 })
 
 describe('ProfileStore renderer boundary', () => {
-  it('rejects weak Linux storage without writing a credential file', async () => {
+  it('rejects unavailable keyring storage without writing a credential file', async () => {
     state.userData = await mkdtemp(join(tmpdir(), 'oss-browser-profiles-'))
     temporaryDirectories.push(state.userData)
-    vi.stubGlobal('process', Object.create(process, { platform: { value: 'linux' } }))
-    vi.spyOn(safeStorage, 'getSelectedStorageBackend').mockReturnValue('basic_text')
+    vi.mocked(native).mockRejectedValueOnce(new Error('系统密钥环不可用'))
     const store = new ProfileStore()
     const profile: SavedProfile = {
       id: 'test',
@@ -49,7 +50,7 @@ describe('ProfileStore renderer boundary', () => {
       }
     }
     await expect(store.save(profile)).rejects.toThrow('系统密钥环')
-    await expect(readFile(join(state.userData, 'profiles.json'))).rejects.toMatchObject({
+    await expect(readFile(join(state.userData, 'profiles-v2.json'))).rejects.toMatchObject({
       code: 'ENOENT'
     })
   })
@@ -94,7 +95,8 @@ describe('ProfileStore renderer boundary', () => {
     expect(JSON.stringify(await store.list())).not.toContain('access-secret')
     expect(JSON.stringify(await store.list())).not.toContain('cdn-secret')
 
-    const path = join(state.userData, 'profiles.json')
+    const path = join(state.userData, 'profiles-v2.json')
+    expect(await readFile(path, 'utf8')).not.toContain('access-secret')
     const stored = JSON.parse(await readFile(path, 'utf8'))
     stored.push({ id: 'unreadable', label: 'unreadable', encryptedConfig: 'invalid' })
     await writeFile(path, JSON.stringify(stored))

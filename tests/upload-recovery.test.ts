@@ -5,7 +5,7 @@ import type { Readable } from 'node:stream'
 import OSS from 'ali-oss'
 import { afterEach, expect, it, vi, type Mock } from 'vitest'
 
-vi.mock('electron', () => ({ app: { getPath: () => tmpdir() } }))
+vi.mock('../src/main/bridge',()=>({dataDirectory:()=>tmpdir()}))
 
 import { OssService } from '../src/main/oss-service'
 import { DEFAULT_APP_SETTINGS } from '../src/shared/app-settings'

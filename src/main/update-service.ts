@@ -1,120 +1,73 @@
-import { app, BrowserWindow, shell } from 'electron'
-import electronUpdater from 'electron-updater'
-import type { UpdateInfo } from 'electron-updater'
 import type { UpdateState } from '../shared/types'
-
-const { autoUpdater } = electronUpdater
-
-function getReleaseNotes(info: UpdateInfo): string | undefined {
-  if (typeof info.releaseNotes === 'string') return info.releaseNotes.trim() || undefined
-  if (!Array.isArray(info.releaseNotes)) return undefined
-  const notes = info.releaseNotes
-    .map((release) => release.note?.trim())
-    .filter((note): note is string => Boolean(note))
-    .join('\n\n')
-  return notes || undefined
-}
+import { emit, native } from './bridge'
+import { resolveReleaseVersion } from '../shared/release-version.mjs'
 
 export class UpdateService {
   private state: UpdateState = { status: 'idle' }
-  private initialized = false
-  private errorStage: NonNullable<UpdateState['errorStage']> = 'check'
 
-  constructor(
-    private readonly getWindow: () => BrowserWindow | null,
-    private readonly platform: NodeJS.Platform = process.platform,
-    private readonly architecture = process.arch
-  ) {}
-
-  initialize(): void {
-    if (this.initialized || !app.isPackaged) return
-    this.initialized = true
-    autoUpdater.autoDownload = false
-    autoUpdater.autoInstallOnAppQuit = this.platform !== 'darwin'
-
-    autoUpdater.on('checking-for-update', () => this.setState({ status: 'checking' }))
-    autoUpdater.on('update-available', (info) =>
-      this.setState({
-        status: 'available',
-        version: info.version,
-        releaseNotes: getReleaseNotes(info)
-      })
-    )
-    autoUpdater.on('update-not-available', (info) =>
-      this.setState({ status: 'not-available', version: info.version })
-    )
-    autoUpdater.on('download-progress', (progress) =>
-      this.setState({
-        status: 'downloading',
-        version: this.state.version,
-        percent: Math.round(progress.percent),
-        releaseNotes: this.state.releaseNotes
-      })
-    )
-    autoUpdater.on('update-downloaded', (info) =>
-      this.setState({
-        status: 'downloaded',
-        version: info.version,
-        percent: 100,
-        releaseNotes: getReleaseNotes(info)
-      })
-    )
-    autoUpdater.on('error', (error) => this.setError(error))
-
-    setTimeout(() => void this.check().catch(() => undefined), 5000)
-  }
+  constructor(private readonly current: string) {}
 
   getState(): UpdateState {
     return this.state
   }
 
+  private set(state: UpdateState): UpdateState {
+    this.state = state
+    emit('update:status', state)
+    return state
+  }
+
   async check(): Promise<UpdateState> {
-    if (!app.isPackaged) return { status: 'unsupported' }
-    if (this.state.status === 'checking' || this.state.status === 'downloading') return this.state
-    this.errorStage = 'check'
+    if (process.env.OSS_BROWSER_RELEASE !== '1') return { status: 'unsupported' }
+    if (['checking', 'downloading', 'downloaded'].includes(this.state.status)) return this.state
+    this.set({ status: 'checking' })
     try {
-      await autoUpdater.checkForUpdates()
-    } catch (error) {
-      this.setError(error)
+      const response = await fetch(
+        'https://api.github.com/repos/yulin96/oss-browser/releases/latest',
+        { signal: AbortSignal.timeout(15000) }
+      )
+      if (!response.ok) throw new Error('GitHub ' + response.status)
+      const { tag_name, body } = (await response.json()) as { tag_name: string; body?: string }
+      if (!/^v\d+\.\d+\.\d+$/.test(tag_name)) throw new Error('无效版本号')
+      const version = tag_name.slice(1)
+      try {
+        resolveReleaseVersion(this.current, version)
+      } catch {
+        return this.set({ status: 'not-available', version: this.current })
+      }
+      const manual = process.platform === 'darwin' || process.env.OSS_BROWSER_SIGNED_UPDATES !== '1'
+      return this.set({ status: 'available', version, manual, releaseNotes: body?.trim() })
+    } catch {
+      return this.set({ status: 'error', errorStage: 'check' })
     }
-    return this.state
   }
 
   async download(): Promise<void> {
-    if (!app.isPackaged || this.state.status !== 'available') return
-    this.errorStage = this.platform === 'darwin' ? 'open-download' : 'download'
+    const { status, version, manual, releaseNotes } = this.state
+    if (status !== 'available' || !version) return
     try {
-      if (this.platform === 'darwin') {
-        if (!this.state.version) return
-        const version = encodeURIComponent(this.state.version)
-        await shell.openExternal(
-          `https://github.com/yulin96/oss-browser/releases/download/v${version}/oss-browser-${version}-${this.architecture}.dmg`
-        )
+      if (manual) {
+        const path =
+          process.platform === 'darwin'
+            ? 'download/v' + version + '/oss-browser-' + version + '-' + process.arch + '.dmg'
+            : 'tag/v' + version
+        await native('open', 'https://github.com/yulin96/oss-browser/releases/' + path)
         return
       }
-      await autoUpdater.downloadUpdate()
-    } catch (error) {
-      this.setError(error)
+      this.set({ status: 'downloading', version, releaseNotes, percent: 0 })
+      await native('download-update', { version, releaseNotes })
+      this.set({ status: 'downloaded', version, releaseNotes, percent: 100 })
+    } catch {
+      this.set({ status: 'error', version, errorStage: manual ? 'open-download' : 'download' })
     }
   }
 
-  install(): void {
-    if (this.platform !== 'darwin' && this.state.status === 'downloaded')
-      autoUpdater.quitAndInstall(false, true)
-  }
-
-  private setError(error: unknown): void {
-    this.setState({
-      status: 'error',
-      version: this.state.version,
-      releaseNotes: this.state.releaseNotes,
-      message: error instanceof Error ? error.message : String(error),
-      errorStage: this.errorStage
-    })
-  }
-
-  private setState(state: UpdateState): void {
-    this.state = state
-    this.getWindow()?.webContents.send('update:status', state)
+  async install(): Promise<void> {
+    if (process.platform === 'darwin' || this.state.status !== 'downloaded') return
+    try {
+      await native('install-update')
+    } catch {
+      this.set({ status: 'error', version: this.state.version, errorStage: 'download' })
+    }
   }
 }

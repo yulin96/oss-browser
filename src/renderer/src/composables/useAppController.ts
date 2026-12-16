@@ -626,7 +626,7 @@ export function useAppController() {
   let shareCopyTimer: ReturnType<typeof setTimeout> | undefined
   let previewSavedTimer: ReturnType<typeof setTimeout> | undefined
   let previewGeneration = 0
-  let dragDepth = 0
+  let removeDropListener: (() => void) | undefined
   const addressAccessCache = new Map<string, Promise<boolean>>()
   let domainOptionsBucket = ''
   let domainOptionsPromise: Promise<void> | undefined
@@ -638,9 +638,6 @@ export function useAppController() {
     document.addEventListener('pointerdown', closeFloatingMenus)
     document.addEventListener('focusin', closeFloatingMenus)
     document.addEventListener('keydown', handleGlobalKeydown)
-    document.addEventListener('dragleave', handleDocumentDragLeave)
-    window.addEventListener('dragend', resetDragState)
-    window.addEventListener('drop', resetDragState)
     window.addEventListener('blur', closeActions)
     window.addEventListener('blur', resetDragState)
     removeFloatingUploadStateListener = window.ossBrowser.floatingUpload.onState((state) => {
@@ -648,6 +645,16 @@ export function useAppController() {
     })
     removeFloatingUploadRequestListener = window.ossBrowser.floatingUpload.onRequest((request) => {
       void handleFloatingUploadRequest(request)
+    })
+    removeDropListener = window.ossBrowser.files.onDrop((paths, active) => {
+      if (
+        !currentBucket.value ||
+        modal.value ||
+        document.querySelector('.modal-mask, [data-slot="alert-dialog-content"][data-state="open"]')
+      )
+        return resetDragState()
+      dragActive.value = active
+      if (paths?.length) void uploadPaths(paths)
     })
     initializeTransfers()
     try {
@@ -678,14 +685,12 @@ export function useAppController() {
     disposeTransfers()
     disposeUpdates()
     disposeSettings()
+    removeDropListener?.()
     removeFloatingUploadStateListener?.()
     removeFloatingUploadRequestListener?.()
     document.removeEventListener('pointerdown', closeFloatingMenus)
     document.removeEventListener('focusin', closeFloatingMenus)
     document.removeEventListener('keydown', handleGlobalKeydown)
-    document.removeEventListener('dragleave', handleDocumentDragLeave)
-    window.removeEventListener('dragend', resetDragState)
-    window.removeEventListener('drop', resetDragState)
     window.removeEventListener('blur', closeActions)
     window.removeEventListener('blur', resetDragState)
     if (toastTimer) clearTimeout(toastTimer)
@@ -716,23 +721,7 @@ export function useAppController() {
     })
   }
 
-  function handleDragEnter(event: DragEvent): void {
-    if (!event.dataTransfer?.types.includes('Files')) return
-    dragDepth += 1
-    dragActive.value = true
-  }
-
-  function handleDragLeave(): void {
-    dragDepth = Math.max(0, dragDepth - 1)
-    if (dragDepth === 0) dragActive.value = false
-  }
-
-  function handleDocumentDragLeave(event: DragEvent): void {
-    if (!event.relatedTarget) resetDragState()
-  }
-
   function resetDragState(): void {
-    dragDepth = 0
     dragActive.value = false
   }
 
@@ -1230,7 +1219,7 @@ export function useAppController() {
     domainOptionsBucket = bucket.name
     domainOptions.value = []
     selectedDomain.value = ''
-    const request = (async () => {
+    const request = (async (): Promise<void> => {
       const [defaultDomain, domains] = await Promise.all([
         window.ossBrowser.objects.defaultDomain(bucket.name),
         window.ossBrowser.objects.domains(bucket.name).catch(() => [])
@@ -1603,16 +1592,6 @@ export function useAppController() {
     await uploadPaths(paths)
   }
 
-  async function handleDrop(event: DragEvent): Promise<void> {
-    resetDragState()
-    if (!currentBucket.value || !event.dataTransfer?.files.length) return
-    const paths = Array.from(event.dataTransfer.files)
-      .map((file) => window.ossBrowser.files.getPathForFile(file))
-      .filter(Boolean)
-    if (!paths.length) return
-    await uploadPaths(paths)
-  }
-
   async function downloadSelected(): Promise<void> {
     if (!currentBucket.value || !selectedObjects.value.length) return
     const generation = accountGeneration
@@ -1906,7 +1885,7 @@ export function useAppController() {
   function releaseObjectPreview(): void {
     previewGeneration += 1
     const url = objectPreview.value?.url
-    if (url?.startsWith('oss-browser-media://object/')) {
+    if (url?.startsWith('http://127.0.0.1:')) {
       void window.ossBrowser.objects.discardPreview(url)
     }
     objectPreview.value = null
@@ -2218,7 +2197,6 @@ export function useAppController() {
     previewType,
     toastTimer,
     shareCopyTimer,
-    dragDepth,
     addressAccessCache,
     domainOptionsBucket,
     domainOptionsPromise,
@@ -2228,9 +2206,6 @@ export function useAppController() {
     retryFailedTransfers,
     retryTransfer,
     confirmDeleteAllTransfers,
-    handleDragEnter,
-    handleDragLeave,
-    handleDocumentDragLeave,
     resetDragState,
     resetAccountRuntimeState,
     closeFloatingMenus,
@@ -2293,7 +2268,6 @@ export function useAppController() {
     createRamAccessKey,
     removeRamAccessKey,
     upload,
-    handleDrop,
     downloadSelected,
     applyAcl,
     applyHeaders,

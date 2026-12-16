@@ -20,32 +20,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS
+          - name: macOS-arm64
             os: macos-15
-            command: pnpm exec electron-builder --mac dmg zip --arm64 --x64 --publish never
-            artifact: release-macos
-            files: |
-              dist/*.dmg
-              dist/*.zip
-              dist/*.blockmap
-              dist/latest-mac.yml
-          - name: Windows
+            bundles: dmg
+          - name: macOS-x64
+            os: macos-15-intel
+            bundles: dmg
+          - name: Windows-x64
             os: windows-latest
-            command: pnpm exec electron-builder --win nsis zip --x64 --publish never
-            artifact: release-windows
-            files: |
-              dist/*.exe
-              dist/*.zip
-              dist/*.blockmap
-              dist/latest.yml
-          - name: Linux
-            os: ubuntu-latest
-            command: pnpm exec electron-builder --linux AppImage deb --x64 --publish never
-            artifact: release-linux
-            files: |
-              dist/*.AppImage
-              dist/*.deb
-              dist/latest-linux.yml
+            bundles: nsis
+          - name: Linux-x64
+            os: ubuntu-24.04
+            bundles: appimage,deb
 
     steps:
       - name: Check out source
@@ -72,6 +58,20 @@ jobs:
             exit 1
           fi
 
+      - name: Install Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev patchelf
+
+      - name: Set up stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
       - name: Check types
         run: pnpm typecheck
 
@@ -81,20 +81,29 @@ jobs:
       - name: Test application
         run: pnpm test
 
-      - name: Compile application
-        run: pnpm exec electron-vite build
-
-      - name: Prepare release notes
-        run: pnpm release-notes:prepare
-
-      - name: Package application
-        run: ${{ matrix.command }}
+      - name: Package native application
+        shell: bash
+        env:
+          TAURI_UPDATER_PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          config=()
+          if [[ "$RUNNER_OS" != "macOS" && -n "$TAURI_UPDATER_PUBLIC_KEY" ]]; then
+            test -n "$TAURI_SIGNING_PRIVATE_KEY"
+            node -e "require('node:fs').writeFileSync('out-updater.json', JSON.stringify({bundle:{createUpdaterArtifacts:true},plugins:{updater:{pubkey:process.env.TAURI_UPDATER_PUBLIC_KEY}}}))"
+            config=(--config out-updater.json)
+          else
+            unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          fi
+          pnpm build --bundles ${{ matrix.bundles }} "${config[@]}"
+          node scripts/release-assets.mjs collect
 
       - name: Upload packaged files
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.files }}
+          name: release-${{ matrix.name }}
+          path: release-assets/*
           if-no-files-found: error
 
   release:
@@ -128,6 +137,10 @@ jobs:
           node scripts/extract-release-notes.mjs
           --version "${GITHUB_REF_NAME}"
           --output .release/release-notes.md
+
+      - name: Prepare signed Tauri manifest
+        if: vars.TAURI_UPDATER_PUBLIC_KEY != ''
+        run: node scripts/release-assets.mjs manifest
 
       - name: Prepare stable Homebrew downloads
         shell: bash

@@ -43,7 +43,7 @@ async function fixture(): Promise<{
         }),
         setHeaders
       },
-      files: { pickDownloadFolder, download },
+      files: { onDrop: () => () => {}, pickDownloadFolder, download },
       profiles: {
         connect: async () => ({
           profile: {

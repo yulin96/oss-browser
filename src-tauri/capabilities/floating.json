@@ -1,0 +1,5 @@
+{
+ "identifier":"floating",
+ "windows":["floating"],
+ "permissions":["core:event:allow-listen","core:event:allow-unlisten"]
+}

@@ -41,10 +41,12 @@ function changeLocale(event: Event): void {
 </script>
 
 <template>
-  <header class="topbar" :class="`is-${platform}`">
-    <div class="top-brand">
-      <div class="small-mark"><img :src="appIcon" alt="" /></div>
-      <strong>OSS Browser</strong>
+  <header data-tauri-drag-region class="topbar" :class="`is-${platform}`">
+    <div data-tauri-drag-region class="top-brand">
+      <div data-tauri-drag-region class="small-mark">
+        <img data-tauri-drag-region draggable="false" :src="appIcon" alt="" />
+      </div>
+      <strong data-tauri-drag-region>OSS Browser</strong>
       <div
         v-if="appVersion"
         class="app-version"

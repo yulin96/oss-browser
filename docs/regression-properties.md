@@ -52,7 +52,7 @@
 - **目录移动的源删除顺序。** 目标复制逐个 `await`，第一次失败时从复制流程抛出，源删除语句无法到达。全部复制成功后，源删除列表来自当次复制使用的键集合。结论约束本进程发出的请求，对远端同时替换同名对象及远端批量删除的原子性没有保证。
 - **本地配置替换。** 在同一目录独占创建临时文件，写入、同步文件并关闭后才调用重命名。重命名前失败时，失败路径只清理临时文件，旧路径没有被写入。该论证以同目录原子重命名、无外部进程修改为前提。重启后的文件系统持久性需要额外验证。
 - **账号状态隔离。** 仅对有账号切换计数检查的入口成立。请求发出时记录计数 `g`，切换账号后计数增加，迟到结果携带的 `g` 与当前值不同，检查后的状态写入不可达。已读取的远端信息也不能证明在途请求没有在远端生效。
-- **IPC 配对。** 对目前使用字面量注册的调用，自动检查比较了 91 个调用通道和 91 个主进程处理器。它独立于参数类型检查，能发现通道改名、漏注册及重复注册。
+- **IPC 配对。** 自动检查逐项匹配桌面调用与 Rust 或 SDK 服务处理器。它独立于参数类型检查，能发现通道改名、漏注册及重复注册。
 
 ### 分页计数、预览大小与版本号
 
@@ -93,7 +93,7 @@ pnpm exec vitest run tests/oss-service.test.ts tests/profile-store.test.ts -t 'r
 ### 历史用例复演与执行方式
 
 - 在独立副本恢复历史实现。路径比较回退后两个等价目录误判。预览协议回退后两个 HEAD 都误报 1 字节，另两个 GET 用例捕获方法或转发字段丢失。恢复旧 PDF 旋转、CSV 全量解析、无 key 的代码预览和下载完成提示后，各有一个浏览器用例失败。
-- 单元与进程测试运行 `pnpm test`。浏览器使用真实 Vue 组件、模拟 Electron/OSS 和本地 PDF，执行 `pnpm exec playwright install chromium --only-shell` 后再运行 `pnpm test:renderer`。GitHub CI 已加入这套独立检查，远端运行仍待 CI 验证。[Playwright CI 文档](https://playwright.dev/docs/ci)
+- 单元与进程测试运行 `pnpm test`。浏览器使用真实 Vue 组件、模拟 Tauri/OSS 和本地 PDF，执行 `pnpm exec playwright install chromium --only-shell` 后再运行 `pnpm test:renderer`。GitHub CI 已加入这套独立检查，远端运行仍待 CI 验证。[Playwright CI 文档](https://playwright.dev/docs/ci)
 - 上表每个已知历史条目有当前证据或现场验证边界。仍有未穷举的样式与依赖更新历史，以及依赖原生窗口、实际 OSS、Homebrew 6、Windows 和打包运行环境的行为。模拟数据测试仅覆盖表中列出的输入范围。
 
 ## 性能基准
@@ -113,7 +113,7 @@ OSS_BROWSER_MEASURE_CONFLICTS=20 pnpm exec vitest run --reporter=verbose tests/o
 ## 验证记录
 
 - 首轮本地的 `pnpm typecheck`、`pnpm lint`、`pnpm test` 和 `git diff --check` 通过。测试共 26 个文件，252 项通过，1 项 Windows 专项跳过。
-- 在 1100 和 1440 像素宽下，用真实 Vue 组件和模拟 Electron API 在 Chrome 验证父路径、后退、拼写检查、上传菜单、传输面板、两种视图的跨组 Shift 连选、嵌套确认框层级及键盘取消。
+- 在 1100 和 1440 像素宽下，用真实 Vue 组件和模拟 Tauri API 在 Chrome 验证父路径、后退、拼写检查、上传菜单、传输面板、两种视图的跨组 Shift 连选、嵌套确认框层级及键盘取消。
 - 真实 OSS、操作系统密钥环和各平台安装包仍需实机验证。历史表中的部分样例与浏览器复核还没有持续运行的自动化覆盖。
 
 - 第二轮本地检查通过，Vitest 290 项通过、1 项 Windows 专项跳过，Playwright Chromium 32 项通过。反例筛选命令单独复跑 9 项通过。

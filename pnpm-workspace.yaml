@@ -1,10 +1,5 @@
-onlyBuiltDependencies:
-  - electron
-  - esbuild
 minimumReleaseAge: 1
 allowBuilds:
   '@alicloud/openapi-core': true
-  electron: true
-  electron-winstaller: true
   esbuild: true
   vue-demi: false

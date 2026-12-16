@@ -131,7 +131,7 @@ OSS Browser 作为一个专业且安全的云存储客户端，其设计语言�
 ## 6. Do's and Don'ts
 
 ### Do:
-- **Do** 仅通过 `ProfileStore` 和 Electron `safeStorage` 存储密钥，并在前端凭证展示区域进行脱敏处理。
+- **Do** 仅通过 `ProfileStore` 和 系统密钥环 存储密钥，并在前端凭证展示区域进行脱敏处理。
 - **Do** 强制实现按钮的 `div` 容器封装，并通过 `@keydown.enter` 处理键盘事件支持。
 - **Do** 给所有仅含图标的动作按钮加上 `Icon Tooltips`。
 
