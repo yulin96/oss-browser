@@ -1,9 +1,9 @@
 cask "oss-browser" do
   arch arm: "arm64", intel: "x64"
 
-  version "0.5.17"
-  sha256 arm: "f39e5246b1829c528059f4ce0eaca9d8240ada87629c143617c407c10510899f",
-         intel: "e5a0a6cbb498772b4b5643579e1eb578a10289d0e5d1e18c694620c9500b3194"
+  version "0.6.1"
+  sha256 arm: "6b20c6a029de7be1d71a86a7d26b4d57f9e0043132f9398f25491ee4924e666d",
+         intel: "e00153a040bebb6555f349d11f14bb60f8a11e63237e073e36a818b4505fb744"
 
   url "https://github.com/yulin96/oss-browser/releases/download/v#{version}/oss-browser-#{version}-#{arch}.dmg"
   name "OSS Browser"
