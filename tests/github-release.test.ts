@@ -34,9 +34,8 @@ describe('GitHub release configuration', () => {
     expect(config.plugins.updater.endpoints).toEqual([
       'https://github.com/yulin96/oss-browser/releases/latest/download/latest.json'
     ])
-    const bundle = JSON.parse(await readFile('src-tauri/bundle.json', 'utf8'))
-    expect(bundle.bundle.externalBin).toEqual(['../out/bin/oss-service'])
-    expect(bundle.bundle.resources['../out/service.cjs']).toBe('service.cjs')
+    expect(config.bundle.externalBin).toBeUndefined()
+    expect(config.bundle.resources).toBeUndefined()
   })
 
   it('builds both macOS architectures, Windows and Linux without OSS configuration', async () => {

@@ -53,9 +53,6 @@ jobs:
       - name: Check Tauri host
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
-      - name: Verify bundled service
-        run: pnpm test:service
-
       - name: Check types
         run: pnpm typecheck
 

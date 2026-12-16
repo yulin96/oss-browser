@@ -75,8 +75,7 @@ Run checks:
 pnpm typecheck
 pnpm lint
 pnpm test
-pnpm test:service
-cargo test --locked --manifest-path src-tauri/Cargo.toml
+pnpm test:rust
 pnpm exec playwright install chromium --only-shell
 pnpm test:renderer
 ```
@@ -84,16 +83,17 @@ pnpm test:renderer
 ## Desktop architecture
 
 The Vue WebView uses a typed API in `src/renderer/src/desktop.ts`. The Rust host in
-`src-tauri` owns the windows, tray, dialogs, clipboard, path grants and updater.
-A private Node.js sidecar runs the Alibaba Cloud SDKs, transfer queues and file operations.
-Only the host connects to its standard streams. Media streams use short-lived opaque URLs
-on a loopback port. The Rust host performs authenticated encryption. The keyring key stays in the host.
-Restart `pnpm dev` after modifying the SDK service. Vite reloads renderer changes.
+`src-tauri` manages the main window, native dialogs, clipboard, file access, updates and encrypted profiles.
+It signs OSS V4 and RAM, STS and CDN OpenAPI requests directly in Rust. Transfers stream through a shared
+HTTP client, with per-account checkpoints for multipart uploads and ranged downloads. Object previews
+use temporary loopback URLs. Dropping files onto the main window uploads to the current folder.
+
+For a CNAME or custom endpoint, enter the bucket region (for example, `cn-shanghai`) when it cannot
+be inferred from the hostname. The default is `cn-hangzhou`. Private share links last up to seven days with a long-term key. STS links last up to 12 hours and expire when the session ends.
 
 ## Local Packaging
 
-Use `pnpm build` on a native machine matching the target architecture. It supplies the
-sidecar bundle configuration and includes the local Node runtime. End users do not need Node.
+Use `pnpm build` on a native machine matching the target architecture. Node.js is only needed for development and build tooling.
 Tauri writes installers to `src-tauri/target/release/bundle`. The web output alone cannot run the app.
 
 ## Automated GitHub Releases

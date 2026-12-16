@@ -29,17 +29,7 @@ async function collect(version) {
     ])
   } else if (process.platform === 'win32') {
     await copy('nsis', '.exe', true)
-    execFileSync(
-      '7z',
-      [
-        'a',
-        resolve(prefix + '-win.zip'),
-        'oss-browser.exe',
-        'oss-service.exe',
-        resolve('out/service.cjs')
-      ],
-      { cwd: release }
-    )
+    execFileSync('7z', ['a', resolve(prefix + '-win.zip'), 'oss-browser.exe'], { cwd: release })
   } else {
     await copy('appimage', '.AppImage', true)
     await copy('deb', '.deb')

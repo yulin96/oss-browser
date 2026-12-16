@@ -1,28 +1,25 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import { expect, it } from 'vitest'
 
-it('routes all desktop calls to the service or a native handler', async () => {
-  const [service, desktop, host] = await Promise.all(
-    ['src/main/index.ts', 'src/renderer/src/desktop.ts', 'src-tauri/src/main.rs'].map((path) =>
-      readFile(path, 'utf8')
+it('routes every renderer channel through the Rust backend', async () => {
+  const dir = 'src-tauri/src/'
+  const rust = (
+    await Promise.all(
+      (await readdir(dir)).filter((p) => p.endsWith('.rs')).map((p) => readFile(dir + p, 'utf8'))
     )
-  )
-  const handlers = [...service.matchAll(/'([\w-]+:\w+)':/g)].map((match) => match[1])
-  const calls = [...desktop.matchAll(/\bcall\(\s*'([^']+)'/g)].map((match) => match[1])
+  ).join('\n')
+  const desktop = await readFile('src/renderer/src/desktop.ts', 'utf8')
+  const calls = [...desktop.matchAll(/\bcall\(\s*'([^']+)'/g)].map((m) => m[1])
   expect(calls.length).toBeGreaterThan(60)
-  expect(handlers.length).toBe(new Set(handlers).size)
-  for (const channel of calls) {
-    if (!handlers.includes(channel)) expect(host).toContain('"' + channel + '"')
-  }
-  expect(handlers.filter((h) => !calls.includes(h))).toEqual(['floating-upload:useTarget'])
+  expect(new Set(calls).size).toBe(calls.length)
+  for (const channel of calls) expect(rust).toContain('"' + channel + '"')
   expect(calls).not.toContain('open-profiles')
   expect(calls).not.toContain('seal-profile')
 })
-it('keeps native plugins inaccessible to webview scripts', async () => {
-  for (const label of ['main', 'floating']) {
-    const scope = JSON.parse(await readFile('src-tauri/capabilities/' + label + '.json', 'utf8'))
-    expect(scope.windows).toEqual([label])
-    for (const permission of scope.permissions)
-      expect(permission).toMatch(/^core:(event|window):allow-/)
-  }
+
+it('restricts window permissions to main and keeps native plugins private', async () => {
+  expect(await readdir('src-tauri/capabilities')).toEqual(['main.json'])
+  const scope = JSON.parse(await readFile('src-tauri/capabilities/main.json', 'utf8'))
+  expect(scope.windows).toEqual(['main'])
+  for (const p of scope.permissions) expect(p).toMatch(/^core:(event|window):allow-/)
 })

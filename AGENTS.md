@@ -9,17 +9,17 @@ Repository: <https://github.com/yulin96/oss-browser>
 ## Technology and Commands
 
 - Use pnpm as the only package manager.
-- Use stable Rust in the Tauri host and TypeScript in the SDK sidecar and renderer.
-- The core stack is Tauri 2, Vue 3, Vite, Tailwind CSS, shadcn-vue, and ali-oss.
+- Use stable Rust in the Tauri host and TypeScript in the renderer.
+- The core stack is Tauri 2, Vue 3, Vite, Tailwind CSS, shadcn-vue, and reqwest.
 - Run the development application with `pnpm dev`.
-- Use `pnpm typecheck` and `pnpm lint` for normal validation. Run `pnpm test:service` for sidecar changes and `cargo test --locked --manifest-path src-tauri/Cargo.toml` for host changes.
+- Use `pnpm typecheck` and `pnpm lint` for normal validation. Run `pnpm test:rust` for backend changes.
 - Do not run packaging or production builds unless explicitly requested.
 
 ## Implementation Rules
 
-- Keep OSS, RAM, STS, CDN, filesystem, and system capabilities in the Rust host or its private SDK sidecar. The renderer must not access Node.js directly.
-- Define cross-process interfaces in `src/shared/types.ts`, then update the host, SDK sidecar and `src/renderer/src/desktop.ts` together.
-- Store credentials only through `ProfileStore` and the system keyring with authenticated encryption. Never write credentials to localStorage or logs.
+- Keep OSS, RAM, STS, CDN, filesystem, and system capabilities in the Rust host. The renderer must not access Node.js directly.
+- Define cross-process interfaces in `src/shared/types.ts`, then update the host and `src/renderer/src/desktop.ts` together.
+- Store credentials only through `src-tauri/src/profiles.rs` and the system keyring with authenticated encryption. Never write credentials to localStorage or logs.
 - Scope home locations, favorites, and selected domains by account. The account identity is the Endpoint plus AccessKey ID.
 - Prefer Lucide and Lucide Lab icons. Use `resources/icon.png` and `build/icon.icns` for the application icon.
 - Use shadcn-vue for reusable primitives such as alert dialogs and tooltips when an appropriate component exists.

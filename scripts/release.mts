@@ -66,6 +66,7 @@ async function main(): Promise<void> {
     runPnpm(['typecheck'])
     runPnpm(['lint'])
     runPnpm(['test'])
+    runPnpm(['test:rust'])
     run('git', ['diff', '--check'])
 
     run('git', ['add', '--', 'package.json', 'release-notes.md'])

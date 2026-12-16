@@ -8,7 +8,7 @@ publish = false
 tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
-tauri = { version = "2.13.1", features = ["tray-icon", "macos-private-api"] }
+tauri = "2.13.1"
 tauri-plugin-single-instance = "2.5.5"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
@@ -18,7 +18,20 @@ serde_json = "1"
 aes-gcm = "0.11.1"
 getrandom = "0.4"
 base64 = "0.22"
-tokio = { version = "1", features = ["sync"] }
+tokio = { version = "1", features = ["sync", "fs", "io-util", "time", "macros", "net", "rt-multi-thread"] }
+reqwest = { version = "0.13", features = ["json", "stream", "rustls"] }
+tokio-util = { version = "0.7", features = ["io", "rt"] }
+roxmltree = "0.21"
+chrono = "0.4"
+hmac = "0.12"
+sha2 = "0.10"
+md-5 = "0.10"
+hex = "0.4"
+uuid = { version = "1", features = ["v4"] }
+mime_guess = "2"
+tempfile = "3"
+axum = "0.8"
+futures-util = "0.3"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]

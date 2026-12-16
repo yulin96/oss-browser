@@ -31,9 +31,6 @@ import type {
   CacheRefreshType,
   CdnCredentials,
   CdnDomainInfo,
-  FloatingUploadRequest,
-  FloatingUploadState,
-  FloatingUploadTarget,
   ObjectInfo,
   ObjectHeaderChanges,
   ObjectPreviewDescriptor,
@@ -142,16 +139,6 @@ export function useAppController() {
   const emptyContextMenu = reactive({ visible: false, x: 0, y: 0 })
   const bucketMenu = reactive({ visible: false, x: 0, y: 0 })
   const dragActive = ref(false)
-  const floatingUploadState = ref<FloatingUploadState>({
-    locale: 'zh-CN',
-    visible: false,
-    expanded: false,
-    dockSide: 'right',
-    status: 'idle',
-    progress: 0,
-    completed: 0,
-    total: 0
-  })
   const previewUrl = ref('')
   const previewText = ref('')
   const objectPreview = shallowRef<ObjectPreviewDescriptor | null>(null)
@@ -162,6 +149,7 @@ export function useAppController() {
   const previewSaved = ref(false)
   const previewSaveError = ref('')
   const shareNeedsExpiry = ref(true)
+  const shareMaxExpiry = ref(604800)
   const sharePreparing = ref(false)
   const shareGenerating = ref(false)
   const shareTarget = shallowRef<{ bucket: string; names: string[] }>()
@@ -630,8 +618,6 @@ export function useAppController() {
   const addressAccessCache = new Map<string, Promise<boolean>>()
   let domainOptionsBucket = ''
   let domainOptionsPromise: Promise<void> | undefined
-  let removeFloatingUploadStateListener: (() => void) | undefined
-  let removeFloatingUploadRequestListener: (() => void) | undefined
   let previewTextTarget: { bucket: string; item: ObjectInfo; etag: string } | undefined
 
   onMounted(async () => {
@@ -640,12 +626,6 @@ export function useAppController() {
     document.addEventListener('keydown', handleGlobalKeydown)
     window.addEventListener('blur', closeActions)
     window.addEventListener('blur', resetDragState)
-    removeFloatingUploadStateListener = window.ossBrowser.floatingUpload.onState((state) => {
-      floatingUploadState.value = state
-    })
-    removeFloatingUploadRequestListener = window.ossBrowser.floatingUpload.onRequest((request) => {
-      void handleFloatingUploadRequest(request)
-    })
     removeDropListener = window.ossBrowser.files.onDrop((paths, active) => {
       if (
         !currentBucket.value ||
@@ -658,20 +638,16 @@ export function useAppController() {
     })
     initializeTransfers()
     try {
-      const [floating, updates, settings, profiles] = await Promise.allSettled([
-        window.ossBrowser.floatingUpload.getState(),
+      const [updates, settings, profiles] = await Promise.allSettled([
         initializeUpdates(),
         initializeSettings(),
         window.ossBrowser.profiles.list()
       ])
-      if (floating.status === 'fulfilled') floatingUploadState.value = floating.value
       if (profiles.status === 'fulfilled') {
         savedProfiles.value = profiles.value
         await restoreSession()
       }
-      const failed = [floating, updates, settings, profiles].find(
-        (result) => result.status === 'rejected'
-      )
+      const failed = [updates, settings, profiles].find((result) => result.status === 'rejected')
       if (failed?.status === 'rejected') throw failed.reason
     } catch (reason) {
       errorMessage.value = reason instanceof Error ? reason.message : String(reason)
@@ -686,8 +662,6 @@ export function useAppController() {
     disposeUpdates()
     disposeSettings()
     removeDropListener?.()
-    removeFloatingUploadStateListener?.()
-    removeFloatingUploadRequestListener?.()
     document.removeEventListener('pointerdown', closeFloatingMenus)
     document.removeEventListener('focusin', closeFloatingMenus)
     document.removeEventListener('keydown', handleGlobalKeydown)
@@ -865,36 +839,6 @@ export function useAppController() {
     void upload(kind)
   }
 
-  function currentFloatingUploadTarget(): FloatingUploadTarget | undefined {
-    if (!currentBucket.value) return undefined
-    return {
-      accountId: profileId(),
-      bucket: currentBucket.value.name,
-      prefix: prefix.value
-    }
-  }
-
-  async function toggleFloatingUpload(): Promise<void> {
-    const state = await run(() =>
-      window.ossBrowser.floatingUpload.toggle(currentFloatingUploadTarget())
-    )
-    if (state) floatingUploadState.value = state
-  }
-
-  function showFloatingUploadMenu(): void {
-    void window.ossBrowser.floatingUpload.showMenu(currentFloatingUploadTarget())
-  }
-
-  async function handleFloatingUploadRequest(request: FloatingUploadRequest): Promise<void> {
-    const resolution = await resolveUploadConflicts(request.conflicts)
-    if (!resolution) {
-      await run(() => window.ossBrowser.floatingUpload.resolveRequest(null))
-      return
-    }
-    if (resolution.rememberedPolicy) settings.uploadConflictPolicy = resolution.rememberedPolicy
-    await run(() => window.ossBrowser.floatingUpload.resolveRequest(resolution.skipNames))
-  }
-
   function openBucketMenu(event: MouseEvent, bucket: BucketInfo): void {
     event.preventDefault()
     event.stopPropagation()
@@ -907,10 +851,12 @@ export function useAppController() {
   async function login(): Promise<void> {
     if (auth.endpointMode === 'public') auth.endpoint = 'oss-cn-hangzhou.aliyuncs.com'
     const config = authSnapshot()
+    if (config.endpointMode === 'public') delete config.region
     resetAccountRuntimeState()
     const generation = accountGeneration
     const result = await authTask.run(() => window.ossBrowser.auth.connect(config))
     if (!result || generation !== accountGeneration) return
+    shareMaxExpiry.value = config.stsToken ? 43200 : 604800
     Object.assign(auth, config, { accessKeySecret: '', stsToken: '' })
     buckets.value = result
     loggedIn.value = true
@@ -944,6 +890,7 @@ export function useAppController() {
       alias: '',
       endpoint: 'oss-cn-hangzhou.aliyuncs.com',
       endpointMode: 'public',
+      region: '',
       accessKeyId: '',
       accessKeySecret: '',
       stsToken: '',
@@ -1006,10 +953,12 @@ export function useAppController() {
   }
 
   function applyProfileSummary(profile: SavedProfileSummary): void {
+    shareMaxExpiry.value = profile.hasStsToken ? 43200 : 604800
     Object.assign(auth, {
       alias: profile.alias || '',
       endpoint: profile.endpoint,
       endpointMode: profile.endpointMode,
+      region: profile.region || '',
       accessKeyId: profile.accessKeyId,
       accessKeySecret: '',
       stsToken: '',
@@ -1645,8 +1594,11 @@ export function useAppController() {
     if (!target || !domain || shareGenerating.value || modal.value !== 'share') return
     const expires = Number(objectForm.expires)
     const signed = shareNeedsExpiry.value
-    if (signed && (!Number.isSafeInteger(expires) || expires < 1)) {
-      errorMessage.value = t('请输入有效的链接有效期')
+    if (
+      signed &&
+      (!Number.isSafeInteger(expires) || expires < 1 || expires > shareMaxExpiry.value)
+    ) {
+      errorMessage.value = t('请输入有效的链接有效期') + ' (1–' + shareMaxExpiry.value + ')'
       return
     }
     const process = target.names.length === 1 ? buildMediaProcess() : ''
@@ -2028,7 +1980,6 @@ export function useAppController() {
     emptyContextMenu,
     bucketMenu,
     dragActive,
-    floatingUploadState,
     previewUrl,
     previewText,
     objectPreview,
@@ -2039,6 +1990,7 @@ export function useAppController() {
     previewSaved,
     previewSaveError,
     shareNeedsExpiry,
+    shareMaxExpiry,
     sharePreparing,
     shareGenerating,
     shareCount,
@@ -2216,8 +2168,6 @@ export function useAppController() {
     closeActions,
     toggleUploadActions,
     selectUpload,
-    toggleFloatingUpload,
-    showFloatingUploadMenu,
     openBucketMenu,
     openBucketAcl,
     login,

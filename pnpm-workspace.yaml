@@ -1,5 +1,4 @@
 minimumReleaseAge: 1
 allowBuilds:
-  '@alicloud/openapi-core': true
   esbuild: true
   vue-demi: false

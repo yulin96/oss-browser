@@ -3,13 +3,9 @@ import './assets/main.css'
 
 import { createApp } from 'vue'
 import App from './App.vue'
-import FloatingUploadApp from './FloatingUploadApp.vue'
 import { locale, setLocale } from './i18n'
 
-const isFloatingUploadWindow =
-  new URLSearchParams(window.location.search).get('window') === 'floating-upload'
-if (isFloatingUploadWindow) document.documentElement.classList.add('floating-window')
-else setLocale(locale.value)
+setLocale(locale.value)
 
 function activateButton(event: KeyboardEvent): void {
   if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return
@@ -19,7 +15,7 @@ function activateButton(event: KeyboardEvent): void {
   if (event.type === (event.key === 'Enter' ? 'keydown' : 'keyup')) element.click()
 }
 
-createApp(isFloatingUploadWindow ? FloatingUploadApp : App)
+createApp(App)
   .directive('keyboard-click', {
     mounted(element: HTMLElement) {
       element.addEventListener('keydown', activateButton)

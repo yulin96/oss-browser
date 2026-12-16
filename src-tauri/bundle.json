@@ -1,6 +1,0 @@
-{
-  "bundle": {
-    "externalBin": ["../out/bin/oss-service"],
-    "resources": { "../out/service.cjs": "service.cjs" }
-  }
-}

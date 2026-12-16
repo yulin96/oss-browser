@@ -81,6 +81,9 @@ jobs:
       - name: Test application
         run: pnpm test
 
+      - name: Test Rust backend
+        run: pnpm test:rust
+
       - name: Package native application
         shell: bash
         env:

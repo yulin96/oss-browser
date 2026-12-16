@@ -28,6 +28,7 @@ const {
   previewSaved,
   previewSaveError,
   shareNeedsExpiry,
+  shareMaxExpiry,
   sharePreparing,
   shareGenerating,
   shareCount,
@@ -279,13 +280,16 @@ function cacheTaskStatusClass(status: string): string {
           </div>
           <div v-if="shareNeedsExpiry && !previewUrl" class="share-expiry-step">
             <div>
-              <label class="field-label" for="share-expiry">{{ t('有效期（秒）') }}</label>
+              <label class="field-label" for="share-expiry"
+                >{{ t('有效期（秒）') }} · 1–{{ shareMaxExpiry }}</label
+              >
               <div class="input-wrap">
                 <input
                   id="share-expiry"
                   v-model.number="objectForm.expires"
                   type="number"
                   min="1"
+                  :max="shareMaxExpiry"
                   @keydown.enter="createShareLink"
                 />
               </div>

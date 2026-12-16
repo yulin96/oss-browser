@@ -3,6 +3,8 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import type { OssBrowserApi, TransferItem } from '../../shared/types'
 
+import { translate } from '../../shared/i18n'
+
 declare global {
   interface Window {
     ossBrowser: OssBrowserApi
@@ -127,21 +129,6 @@ const api: OssBrowserApi = {
     resumeAll: (direction) => call('transfers:resumeAll', direction),
     cancelAll: (direction) => call('transfers:cancelAll', direction)
   },
-  floatingUpload: {
-    getState: () => call('floating-upload:getState'),
-    toggle: (suggestedTarget) => call('floating-upload:toggle', suggestedTarget),
-    setTarget: (target) => call('floating-upload:setTarget', target),
-    close: () => call('floating-upload:close'),
-    showMenu: (suggestedTarget) => call('floating-upload:showMenu', suggestedTarget),
-    setExpanded: (expanded, duration) => call('floating-upload:setExpanded', expanded, duration),
-    getPosition: () => call('floating-upload:getPosition'),
-    moveTo: (position) => call('floating-upload:moveTo', position),
-    finishMove: () => call('floating-upload:finishMove'),
-    upload: (paths) => call('floating-upload:upload', paths),
-    resolveRequest: (skipNames) => call('floating-upload:resolveRequest', skipNames),
-    onState: (listener) => on('floating-upload:state', listener),
-    onRequest: (listener) => on('floating-upload:request', listener)
-  },
   system: {
     platform:
       import.meta.env.TAURI_ENV_PLATFORM === 'darwin'
@@ -149,7 +136,15 @@ const api: OssBrowserApi = {
         : import.meta.env.TAURI_ENV_PLATFORM === 'windows'
           ? 'win32'
           : 'linux',
-    setLocale: (locale) => call('system:setLocale', locale),
+    setLocale: (locale) =>
+      call('system:setLocale', locale, {
+        upload: translate(locale, '选择上传内容'),
+        download: translate(locale, '选择下载位置'),
+        title: translate(locale, '覆盖本地文件'),
+        message: translate(locale, '下载目录中已有 {count} 个同名文件，是否覆盖？', {
+          count: '{count}'
+        })
+      }),
     getVersion: () => call('system:getVersion'),
     getReleaseNotes: () => call('system:getReleaseNotes'),
     openExternal: (url) => call('system:openExternal', url),

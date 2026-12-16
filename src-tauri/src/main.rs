@@ -1,7 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod cloud;
 mod credentials;
-mod floating;
+mod media;
+mod oss;
+mod profiles;
+mod rpc;
 mod service;
+mod transfer;
 mod updates;
 
 use serde_json::{Value, json};
@@ -42,7 +47,6 @@ fn open(app: &AppHandle, url: &Value) -> Reply {
 struct Paths {
     uploads: HashSet<String>,
     downloads: Vec<String>,
-    dropped: HashSet<String>,
 }
 fn authorized(paths: &HashSet<String>, args: &Value) -> bool {
     args.as_array().is_some_and(|items| {
@@ -54,9 +58,6 @@ fn authorized(paths: &HashSet<String>, args: &Value) -> bool {
 
 fn native(app: &AppHandle, action: &str, data: Value) -> Reply {
     match action {
-        "seal-profile" | "open-profiles" => {
-            credentials::handle(&app.config().identifier, action, data)
-        }
         "confirm" => Ok(json!(
             app.dialog()
                 .message(data["message"].as_str().unwrap_or_default())
@@ -95,29 +96,13 @@ fn native(app: &AppHandle, action: &str, data: Value) -> Reply {
             }
             Ok(json!(paths))
         }
-        "open" => open(app, &data),
-        _ => floating::handle(app, action, data).map_err(|e| e.to_string()),
+        _ => Err("无效操作".into()),
     }
-}
-
-fn permitted(label: &str, channel: &str) -> bool {
-    label == "main"
-        || (label == "floating"
-            && matches!(
-                channel,
-                "floating-upload:getState"
-                    | "floating-upload:showMenu"
-                    | "floating-upload:setExpanded"
-                    | "floating-upload:getPosition"
-                    | "floating-upload:moveTo"
-                    | "floating-upload:finishMove"
-                    | "floating-upload:upload"
-            ))
 }
 
 #[tauri::command]
 async fn dispatch(window: WebviewWindow, channel: String, args: Value) -> Reply {
-    if !trusted(&window.url().map_err(|e| e.to_string())?) || !permitted(window.label(), &channel) {
+    if !trusted(&window.url().map_err(|e| e.to_string())?) || window.label() != "main" {
         return Err("拒绝来自非受信页面的操作".into());
     }
     let app = window.app_handle();
@@ -135,18 +120,11 @@ async fn dispatch(window: WebviewWindow, channel: String, args: Value) -> Reply 
                 .map_err(|e| e.to_string())?;
             return Ok(Value::Null);
         }
-        "floating-upload:getPosition" | "floating-upload:moveTo" => {
-            return floating::handle(app, &channel, args[0].clone()).map_err(|e| e.to_string());
-        }
-        "files:findUploadConflicts"
-        | "files:upload"
-        | "files:download"
-        | "floating-upload:upload" => {
+        "files:findUploadConflicts" | "files:upload" | "files:download" => {
             let state = app.state::<Mutex<Paths>>();
             let paths = state.lock().unwrap();
             let allowed = match channel.as_str() {
                 "files:download" => paths.downloads.iter().any(|p| args[2] == *p),
-                "floating-upload:upload" => authorized(&paths.dropped, &args[0]),
                 _ => authorized(&paths.uploads, &args[2]),
             };
             if !allowed {
@@ -158,10 +136,17 @@ async fn dispatch(window: WebviewWindow, channel: String, args: Value) -> Reply 
     app.state::<Service>().call(&channel, args).await
 }
 
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
 fn main() {
     let builder =
         tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            floating::show_main(app)
+            show_main(app)
         }));
     #[cfg(not(target_os = "macos"))]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
@@ -171,13 +156,11 @@ fn main() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(
             tauri_plugin_window_state::Builder::default()
-                .with_denylist(&["floating"])
                 .with_state_flags(StateFlags::POSITION | StateFlags::SIZE | StateFlags::MAXIMIZED)
                 .build(),
         )
         .manage(Mutex::new(Paths::default()))
         .invoke_handler(tauri::generate_handler![dispatch])
-        .on_menu_event(floating::menu_event)
         .on_window_event(|window, event| {
             let app = window.app_handle();
             match event {
@@ -188,32 +171,9 @@ fn main() {
                         .collect();
                     let state = app.state::<Mutex<Paths>>();
                     let mut grants = state.lock().unwrap();
-                    if window.label() == "main" {
-                        grants.uploads = paths
-                    } else {
-                        grants.dropped = paths
-                    }
+                    grants.uploads = paths;
                 }
-                WindowEvent::CloseRequested { api, .. } => {
-                    if window.label() == "floating" {
-                        api.prevent_close();
-                        let app = app.clone();
-                        tauri::async_runtime::spawn(async move {
-                            let _ = app
-                                .state::<Service>()
-                                .call("floating-upload:close", json!([]))
-                                .await;
-                        });
-                    } else if app
-                        .get_webview_window("floating")
-                        .is_some_and(|w| w.is_visible().unwrap_or(false))
-                    {
-                        api.prevent_close();
-                        let _ = window.hide();
-                    } else {
-                        app.exit(0)
-                    }
-                }
+                WindowEvent::CloseRequested { .. } => app.exit(0),
                 _ => {}
             }
         })
@@ -236,7 +196,7 @@ fn main() {
         .run(|app, event| match event {
             tauri::RunEvent::Exit => app.state::<Service>().stop(),
             #[cfg(target_os = "macos")]
-            tauri::RunEvent::Reopen { .. } => floating::show_main(app),
+            tauri::RunEvent::Reopen { .. } => show_main(app),
             _ => {}
         });
 }
@@ -246,11 +206,7 @@ mod tests {
     use super::*;
     #[test]
     fn restrict_webviews() {
-        assert!(trusted(
-            &"http://127.0.0.1:1420/?window=floating-upload"
-                .parse()
-                .unwrap()
-        ));
+        assert!(trusted(&"http://127.0.0.1:1420/".parse().unwrap()));
         for url in [
             "https://example.com",
             "http://127.0.0.1:1421/",
@@ -259,9 +215,6 @@ mod tests {
         ] {
             assert!(!trusted(&url.parse().unwrap()));
         }
-        assert!(!permitted("floating", "profiles:connect"));
-        assert!(!permitted("other", "files:upload"));
-        assert!(permitted("floating", "floating-upload:upload"));
     }
     #[test]
     fn rejects_unselected_files() {
@@ -271,3 +224,6 @@ mod tests {
         assert!(!authorized(&paths, &json!("../")));
     }
 }
+
+#[cfg(test)]
+mod integration;

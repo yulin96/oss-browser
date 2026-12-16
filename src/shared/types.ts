@@ -11,6 +11,7 @@ export interface AuthConfig {
   alias?: string
   endpoint: string
   endpointMode: EndpointMode
+  region?: string
   accessKeyId: string
   accessKeySecret: string
   stsToken?: string
@@ -56,10 +57,12 @@ export interface SavedProfileSummary {
   alias?: string
   endpoint: string
   endpointMode: EndpointMode
+  region?: string
   accessKeyId: string
   secure: boolean
   remember: boolean
   presetPath?: string
+  hasStsToken?: boolean
   hasCdnCredentials: boolean
   cdnAccessKeyId?: string
 }
@@ -222,39 +225,6 @@ export interface TransferItem {
   error?: string
 }
 
-export interface FloatingUploadTarget {
-  accountId: string
-  bucket: string
-  prefix: string
-}
-
-export type FloatingUploadStatus =
-  'idle' | 'checking' | 'waiting' | 'uploading' | 'success' | 'error'
-
-export interface FloatingUploadState {
-  locale: AppLocale
-  visible: boolean
-  expanded: boolean
-  dockSide: 'left' | 'right'
-  target?: FloatingUploadTarget
-  status: FloatingUploadStatus
-  progress: number
-  completed: number
-  total: number
-  message?: string
-}
-
-export interface FloatingUploadRequest {
-  target: FloatingUploadTarget
-  paths: string[]
-  conflicts: UploadConflict[]
-}
-
-export interface FloatingWindowPosition {
-  x: number
-  y: number
-}
-
 export type UpdateStatus =
   | 'idle'
   | 'checking'
@@ -402,21 +372,6 @@ export interface OssBrowserApi {
     pauseAll: (direction: TransferItem['direction']) => Promise<void>
     resumeAll: (direction: TransferItem['direction']) => Promise<void>
     cancelAll: (direction: TransferItem['direction']) => Promise<void>
-  }
-  floatingUpload: {
-    getState: () => Promise<FloatingUploadState>
-    toggle: (suggestedTarget?: FloatingUploadTarget) => Promise<FloatingUploadState>
-    setTarget: (target: FloatingUploadTarget) => Promise<FloatingUploadState>
-    close: () => Promise<void>
-    showMenu: (suggestedTarget?: FloatingUploadTarget) => Promise<void>
-    setExpanded: (expanded: boolean, duration: number) => Promise<void>
-    getPosition: () => Promise<FloatingWindowPosition>
-    moveTo: (position: FloatingWindowPosition) => Promise<void>
-    finishMove: () => Promise<void>
-    upload: (paths: string[]) => Promise<void>
-    resolveRequest: (skipNames: string[] | null) => Promise<void>
-    onState: (listener: (state: FloatingUploadState) => void) => () => void
-    onRequest: (listener: (request: FloatingUploadRequest) => void) => () => void
   }
   system: {
     platform: AppPlatform

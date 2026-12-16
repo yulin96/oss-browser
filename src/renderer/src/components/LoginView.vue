@@ -157,6 +157,17 @@ function chooseProfile(profile: SavedProfileSummary): void {
             </div>
           </div>
 
+          <template v-if="auth.endpointMode !== 'public'">
+            <label class="field-label" for="oss-region">{{ t('地域') }} (OSS V4)</label>
+            <div class="input-wrap">
+              <input
+                id="oss-region"
+                v-model.trim="auth.region"
+                placeholder="cn-hangzhou"
+                @input="clearSelectedLoginProfile"
+              />
+            </div>
+          </template>
           <label class="field-label">AccessKey ID</label>
           <div class="profile-autocomplete">
             <div class="input-wrap">

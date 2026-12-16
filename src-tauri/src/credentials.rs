@@ -60,15 +60,15 @@ fn open(cipher: &Aes256Gcm, id: &str, encoded: &str) -> Option<Value> {
     serde_json::from_slice(&plaintext).ok()
 }
 
-// Only the SDK service can issue these callbacks. One keyring read covers the whole list.
-pub fn handle(service: &str, action: &str, data: Value) -> crate::Reply {
-    if action == "seal-profile" {
-        let id = data["id"].as_str().ok_or("无效账号")?;
-        return seal(&cipher(service, true)?, id, &data["config"]).map(Value::String);
-    }
+pub fn seal_profile(service: &str, id: &str, config: &Value) -> Result<String, String> {
+    seal(&cipher(service, true)?, id, config)
+}
+
+// Fetch the key only once per list, even for accounts with dedicated CDN credentials.
+pub fn open_profiles(service: &str, data: &[Value]) -> Result<Vec<Value>, String> {
     let cipher = cipher(service, false)?;
     let mut result = Vec::new();
-    for profile in data.as_array().ok_or("无效账号")? {
+    for profile in data {
         let id = profile["id"].as_str().ok_or("无效账号")?;
         let label = profile["label"].as_str().ok_or("无效账号")?;
         let encoded = profile["encryptedConfig"].as_str().ok_or("无效密文")?;
@@ -76,7 +76,7 @@ pub fn handle(service: &str, action: &str, data: Value) -> crate::Reply {
             .ok_or_else(|| format!("已保存账号“{label}”无法解密，请检查系统密钥环"))?;
         result.push(json!({"id":id,"label":label,"config":config}))
     }
-    Ok(Value::Array(result))
+    Ok(result)
 }
 
 #[cfg(test)]

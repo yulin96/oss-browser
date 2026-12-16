@@ -1,161 +1,217 @@
+use crate::{
+    Reply,
+    cloud::*,
+    media::{Media, Source},
+    profiles,
+    transfer::Transfers,
+    updates,
+};
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
-    io::{BufRead, BufReader, BufWriter, Write},
-    process::{Child, Command, Stdio},
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
-        mpsc,
-    },
-    thread,
+    path::PathBuf,
+    sync::{Arc, Mutex, RwLock},
 };
-use tauri::{AppHandle, Emitter, Manager};
-use tokio::sync::oneshot;
+use tauri::{AppHandle, Manager};
+use tokio_util::sync::CancellationToken;
 
-type Reply = Result<Value, String>;
-type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Reply>>>>;
-const STOPPED: &str = "OSS 服务已停止，请重启应用";
-
-pub struct Service {
-    child: Mutex<Child>,
-    tx: mpsc::Sender<Value>,
-    pending: Pending,
-    sequence: AtomicU64,
+#[derive(Default)]
+struct Session {
+    cancel: CancellationToken,
+    active: Option<Arc<Transfers>>,
 }
-
+pub struct Service {
+    app: AppHandle,
+    root: PathBuf,
+    http: reqwest::Client,
+    media: Arc<Media>,
+    settings: Arc<RwLock<Value>>,
+    session: Mutex<Session>,
+    labels: RwLock<Value>,
+    dirs: Mutex<[Option<PathBuf>; 2]>,
+}
+fn release_notes(version: &str) -> String {
+    let notes = include_str!("../../release-notes.md");
+    let heading = format!("## v{version}");
+    notes
+        .lines()
+        .skip_while(|s| s.trim() != heading)
+        .skip(1)
+        .take_while(|s| !s.starts_with("## "))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .into()
+}
 impl Service {
-    pub fn start(app: &AppHandle) -> Result<Self, Box<dyn std::error::Error>> {
-        let (program, script) = if cfg!(debug_assertions) {
-            (
-                "node".into(),
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../out/service.cjs"),
-            )
-        } else {
-            (
-                std::env::current_exe()?
-                    .with_file_name(format!("oss-service{}", std::env::consts::EXE_SUFFIX)),
-                app.path().resource_dir()?.join("service.cjs"),
-            )
-        };
-        let mut command = Command::new(program);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000);
-        }
-        let mut data = app.path().app_data_dir()?;
+    pub fn start(app: &AppHandle) -> std::result::Result<Self, Box<dyn std::error::Error>> {
+        let mut root = app.path().app_data_dir()?;
         if cfg!(debug_assertions) {
-            data.push("dev");
+            root.push("dev")
         }
-        std::fs::create_dir_all(&data)?;
-        let mut child = command
-            .arg(script)
-            .env_remove("NODE_OPTIONS")
-            .env_remove("NODE_PATH")
-            .env("OSS_BROWSER_DATA", data)
-            .env(
-                "OSS_BROWSER_RELEASE",
-                if cfg!(debug_assertions) { "0" } else { "1" },
-            )
-            .env(
-                "OSS_BROWSER_SIGNED_UPDATES",
-                if crate::updates::enabled() { "1" } else { "0" },
-            )
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
-        let mut input = BufWriter::new(child.stdin.take().unwrap());
-        let output = child.stdout.take().unwrap();
-        let (tx, rx) = mpsc::channel::<Value>();
-        thread::spawn(move || {
-            for message in rx {
-                if serde_json::to_writer(&mut input, &message).is_err()
-                    || input.write_all(b"\n").is_err()
-                    || input.flush().is_err()
-                {
-                    break;
-                }
-            }
-        });
-        let service = Self {
-            child: Mutex::new(child),
-            tx,
-            pending: Default::default(),
-            sequence: AtomicU64::new(1),
-        };
-        let pending = service.pending.clone();
-        let app = app.clone();
-        thread::spawn(move || {
-            for line in BufReader::new(output).lines().map_while(Result::ok) {
-                let Ok(mut msg) = serde_json::from_str::<Value>(&line) else {
-                    continue;
-                };
-                if let Some(id) = msg["id"].as_u64() {
-                    if let Some(sender) = pending.lock().unwrap().remove(&id) {
-                        let result = match msg["error"].as_str() {
-                            Some(message) => Err(message.to_owned()),
-                            None => Ok(msg["result"].take()),
-                        };
-                        let _ = sender.send(result);
-                    }
-                } else if let Some(request) = msg["request"].as_u64() {
-                    let app = app.clone();
-                    tauri::async_runtime::spawn(async move {
-                        let action = msg["action"].as_str().unwrap_or_default().to_owned();
-                        let data = msg["data"].take();
-                        let result = if action.ends_with("-update") {
-                            crate::updates::run(&app, &action, data).await
-                        } else {
-                            let handle = app.clone();
-                            tauri::async_runtime::spawn_blocking(move || {
-                                crate::native(&handle, &action, data)
-                            })
-                            .await
-                            .unwrap_or_else(|_| Err("系统操作失败".into()))
-                        };
-                        let response = match result {
-                            Ok(value) => json!({"request":request,"result":value}),
-                            Err(error) => json!({"request":request,"error":error}),
-                        };
-                        let _ = app.state::<Self>().tx.send(response);
-                    });
-                } else if let Some(event) = msg["event"].as_str() {
-                    if event == "floating-upload:request" {
-                        crate::floating::show_main(&app);
-                    }
-                    if event == "floating-upload:state" {
-                        let _ = app.emit_to("floating", event, &msg["data"]);
-                    }
-                    let _ = app.emit_to("main", event, &msg["data"]);
-                }
-            }
-            pending.lock().unwrap().clear();
-            crate::floating::show_main(&app);
-        });
-        Ok(service)
-    }
-
-    pub async fn call(&self, channel: &str, args: Value) -> Reply {
-        let id = self.sequence.fetch_add(1, Ordering::Relaxed);
-        let (sender, reply) = oneshot::channel();
-        self.pending.lock().unwrap().insert(id, sender);
-        if self
-            .tx
-            .send(json!({"channel":channel,"args":args,"id":id}))
-            .is_err()
-            || !matches!(self.child.lock().unwrap().try_wait(), Ok(None))
-        {
-            self.pending.lock().unwrap().remove(&id);
-            return Err(STOPPED.into());
+        let http = client()?;
+        if !cfg!(debug_assertions) {
+            let handle = app.clone();
+            let h = http.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                let _ = updates::handle(&handle, &h, "updates:check").await;
+            });
         }
-        reply.await.map_err(|_| STOPPED.to_owned())?
+        Ok(Self {
+            app: app.clone(),
+            root,
+            http,
+            media: Media::start()?,
+            settings: Default::default(),
+            session: Default::default(),
+            labels: Default::default(),
+            dirs: Default::default(),
+        })
     }
-
+    fn reset(&self) -> CancellationToken {
+        let mut state = self.session.lock().unwrap();
+        state.cancel.cancel();
+        state.active = None;
+        state.cancel = CancellationToken::new();
+        self.media.clear();
+        *self.app.state::<Mutex<crate::Paths>>().lock().unwrap() = Default::default();
+        state.cancel.clone()
+    }
     pub fn stop(&self) {
-        let mut child = self.child.lock().unwrap();
-        let _ = child.kill();
-        let _ = child.wait();
+        self.reset();
+    }
+    async fn profiles(&self, ch: &str, args: Value) -> Reply {
+        let root = self.root.clone();
+        let id = self.app.config().identifier.clone();
+        let action = ch.to_owned();
+        tauri::async_runtime::spawn_blocking(move || profiles::run(&root, &id, &action, &args))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+    async fn login(&self, ch: &str, args: Value) -> Reply {
+        let token = self.reset();
+        let profile = if ch == "profiles:connect" {
+            self.profiles(ch, args).await?
+        } else {
+            json!({"config":args[0]})
+        };
+        let cloud = Arc::new(Cloud::new(
+            self.http.clone(),
+            profile["config"].clone(),
+            self.settings.clone(),
+            token.clone(),
+        ));
+        let buckets = cloud.connect().await?;
+        let mut state = self.session.lock().unwrap();
+        if token.is_cancelled() {
+            return Err("账号已切换，当前登录已取消".into());
+        }
+        state.active = Some(Arc::new(Transfers::new(
+            cloud,
+            self.root.clone(),
+            self.media.clone(),
+            self.app.clone(),
+        )));
+        if ch == "profiles:connect" {
+            Ok(json!({"profile":profiles::summary(&profile),"buckets":buckets}))
+        } else {
+            Ok(buckets)
+        }
+    }
+    async fn pick(&self, download: bool, args: &Value) -> Reply {
+        let index = usize::from(download);
+        let kind = if download {
+            "folder"
+        } else {
+            required(&args[0])?
+        };
+        let data = json!({"kind":kind,"download":download,"title":self.labels.read().unwrap()[if download{"download"}else{"upload"}],"directory":self.dirs.lock().unwrap()[index]});
+        let app = self.app.clone();
+        let paths = tauri::async_runtime::spawn_blocking(move || crate::native(&app, "pick", data))
+            .await
+            .map_err(|e| e.to_string())??;
+        if let Some(s) = paths[0].as_str() {
+            let mut p = PathBuf::from(s);
+            if kind == "files" {
+                p.pop();
+            }
+            self.dirs.lock().unwrap()[index] = Some(p);
+        }
+        Ok(if download { paths[0].clone() } else { paths })
+    }
+    pub async fn call(&self, ch: &str, args: Value) -> Reply {
+        match ch {
+            "auth:connect" | "profiles:connect" => return self.login(ch, args).await,
+            "auth:disconnect" => {
+                self.stop();
+                return Ok(Value::Null);
+            }
+            "profiles:list"
+            | "profiles:save"
+            | "profiles:setSecure"
+            | "profiles:setCdnCredentials"
+            | "profiles:remove"
+            | "profiles:clear" => return self.profiles(ch, args).await,
+            "settings:update" => {
+                *self.settings.write().unwrap() = args[0].clone();
+                return Ok(Value::Null);
+            }
+            "system:getVersion" => return Ok(self.app.package_info().version.to_string().into()),
+            "system:getReleaseNotes" => {
+                return Ok(release_notes(&self.app.package_info().version.to_string()).into());
+            }
+            "system:setLocale" => {
+                *self.labels.write().unwrap() = args[1].clone();
+                return Ok(Value::Null);
+            }
+            "files:pickUpload" | "files:pickDownloadFolder" => {
+                return self.pick(ch == "files:pickDownloadFolder", &args).await;
+            }
+            "objects:discardPreview" => {
+                self.media.discard(strv(&args[0]));
+                return Ok(Value::Null);
+            }
+            s if s.starts_with("updates:") => {
+                return updates::handle(&self.app, &self.http, ch).await;
+            }
+            _ => {}
+        }
+        let session = self
+            .session
+            .lock()
+            .unwrap()
+            .active
+            .clone()
+            .ok_or("请先登录")?;
+        let c = &session.cloud;
+        let result = match ch {
+            "auth:setSecure" => {
+                c.auth.write().unwrap()["secure"] = args[0].clone();
+                Ok(Value::Null)
+            }
+            "auth:setCdnCredentials" => {
+                c.auth.write().unwrap()["cdnCredentials"] = args[0].clone();
+                Ok(Value::Null)
+            }
+            "auth:probePermissions" => c.probe().await,
+            "objects:preparePreview" => Ok(self
+                .media
+                .add(
+                    c,
+                    Source::Object(required(&args[0])?.into(), required(&args[1])?.into()),
+                )
+                .into()),
+            s if s.starts_with("ram:") => c.users(ch, &args).await,
+            s if s.starts_with("cache:") => c.cache(ch, &args).await,
+            s if s.starts_with("transfers:") || s.starts_with("files:") => {
+                let labels = self.labels.read().unwrap().clone();
+                session.handle(ch, args, labels).await
+            }
+            _ => c.oss(ch, &args).await,
+        };
+        if c.cancel.is_cancelled() {
+            return Err("账号已切换".into());
+        }
+        result
     }
 }

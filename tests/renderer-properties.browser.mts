@@ -229,11 +229,6 @@ describe('renderer regression properties', { timeout: 45_000 }, () => {
             window.reportFixtureTransfer = listener
             return () => {}
           },
-          floatingUpload: {
-            getState: async () => ({ visible: false, status: 'idle' }),
-            onState: subscribe,
-            onRequest: subscribe
-          },
           updates: { getState: async () => ({ status: 'idle' }) }
         }
         window.ossBrowser = mockApi as unknown as OssBrowserApi
