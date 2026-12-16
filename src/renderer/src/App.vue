@@ -7,7 +7,7 @@ const controller = useAppController()
 </script>
 
 <template>
-  <TooltipProvider :delay-duration="500" :skip-delay-duration="300">
+  <TooltipProvider :delay-duration="500" :skip-delay-duration="300" ignore-non-keyboard-focus>
     <AppView :controller="controller" />
   </TooltipProvider>
 </template>

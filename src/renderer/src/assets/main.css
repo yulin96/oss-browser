@@ -1995,6 +1995,9 @@ input[type='checkbox']:checked::after {
   transform: scale(1);
   will-change: transform, opacity;
 }
+.modal-card:focus {
+  outline: none;
+}
 .modal-enter-active .modal-card {
   transition:
     transform var(--modal-open-dur) var(--modal-ease),

@@ -297,12 +297,47 @@ describe('renderer regression properties', { timeout: 45_000 }, () => {
     assert.equal(await error.isVisible(), false)
   })
 
+  for (const [trigger, title] of [
+    ['设置', '设置'],
+    ['收藏夹', '收藏管理'],
+    ['管理账号', '已保存账号']
+  ]) {
+    it(`does not open the close tooltip automatically in ${title}`, async (test) => {
+      const page = await workspace(test)
+      if (trigger === '管理账号')
+        await page.getByRole('button', { name: '设置', exact: true }).click()
+      const opener = page.getByRole('button', { name: trigger, exact: true })
+      if (trigger === '收藏夹') await opener.press('Enter')
+      else await opener.click()
+      const dialog = page.getByRole('dialog', { name: title, exact: true })
+      await dialog.waitFor()
+      const close = dialog.getByRole('button', { name: '关闭', exact: true })
+      const tooltip = page.locator('[data-slot="tooltip-content"]')
+      assert.equal(await tooltip.count(), 0)
+      assert.ok(await dialog.evaluate((el) => el === document.activeElement))
+      if (trigger === '设置') {
+        await close.hover()
+        await tooltip.waitFor({ state: 'visible' })
+        assert.match(await tooltip.innerText(), /关闭/)
+        await page.mouse.move(0, 0)
+        await tooltip.waitFor({ state: 'hidden' })
+      }
+      await page.keyboard.press('Tab')
+      assert.ok(await close.evaluate((el) => el === document.activeElement))
+      await tooltip.waitFor({ state: 'visible' })
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+    })
+  }
+
   it('enters the new folder and adds a back-history entry', async (test) => {
     const page = await workspace(test)
     const address = page.locator('.address-wrap input')
     await page.getByRole('button', { name: '新建文件夹', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: '新建文件夹' })
     const name = dialog.getByLabel('文件夹名称')
+    await name.waitFor()
+    assert.ok(await name.evaluate((el) => el === document.activeElement))
     await name.fill('新目录')
     await name.press('Enter')
     await dialog.waitFor({ state: 'hidden' })

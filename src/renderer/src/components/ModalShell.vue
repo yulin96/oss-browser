@@ -9,18 +9,21 @@ const props = defineProps<{ title: string; width?: string; size?: 'default' | 'l
 const emit = defineEmits<{ close: [] }>()
 
 const modalMask = ref<HTMLElement | null>(null)
-const modalCard = ref<HTMLElement | null>(null)
+
+function focusOnOpen(event: Event): void {
+  const card = event.currentTarget as HTMLElement
+  // The first tabbable child is the close button, which opens its tooltip on focus.
+  const field =
+    props.size !== 'large' &&
+    card.querySelector<HTMLElement>(
+      'input:not([type="hidden"], [type="checkbox"], [type="radio"], :disabled, [readonly]), textarea:not(:disabled, [readonly])'
+    )
+  const target = field || card
+  target.focus({ preventScroll: true })
+}
 
 onMounted(() => {
   window.addEventListener('keydown', handleKeydown, true)
-  requestAnimationFrame(() => {
-    if (props.size === 'large') return
-    modalCard.value
-      ?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
-        'input:not([type="checkbox"]):not([type="radio"]):not([disabled]):not([readonly]), textarea:not([disabled]):not([readonly])'
-      )
-      ?.focus({ preventScroll: true })
-  })
 })
 
 onBeforeUnmount(() => {
@@ -46,9 +49,8 @@ function handleKeydown(event: KeyboardEvent): void {
 
 <template>
   <div ref="modalMask" class="modal-mask" @mousedown.self="handleClose">
-    <FocusScope as-child loop trapped>
+    <FocusScope as-child loop trapped @mount-auto-focus.prevent="focusOnOpen">
       <div
-        ref="modalCard"
         role="dialog"
         aria-modal="true"
         :aria-label="title"
