@@ -6,6 +6,11 @@ export const translations: Record<Exclude<AppLocale, 'zh-CN'>, Record<string, st
   'zh-TW': zhTW,
   'ko-KR': koKR,
   'en-US': {
+    需重新登录: 'Sign in again',
+    '无法解密此账号，请重新输入登录信息。':
+      'This account could not be decrypted. Enter your sign-in details again.',
+    'Windows 无法保护登录信息，请关闭“记住登录信息”后重试。':
+      'Windows could not protect your credentials. Turn off “Remember sign-in” and try again.',
     '系统安全存储不可用，请启用系统密钥环，或关闭“记住登录信息”后连接':
       'Secure storage is unavailable. Enable the system keyring or turn off “Remember login” and connect again.',
     '下载目录指向所选位置之外，请选择其他下载目录':
@@ -551,6 +556,11 @@ export const translations: Record<Exclude<AppLocale, 'zh-CN'>, Record<string, st
     深度冷归档: 'Deep Cold Archive'
   },
   'ja-JP': {
+    需重新登录: '再ログインが必要です',
+    '无法解密此账号，请重新输入登录信息。':
+      'このアカウントを復号できません。ログイン情報を再入力してください。',
+    'Windows 无法保护登录信息，请关闭“记住登录信息”后重试。':
+      'Windows でログイン情報を保護できません。「ログイン情報を保存」をオフにして再試行してください。',
     '系统安全存储不可用，请启用系统密钥环，或关闭“记住登录信息”后连接':
       '安全なストレージを利用できません。システムのキーリングを有効にするか、ログイン情報の保存をオフにして接続してください。',
     '下载目录指向所选位置之外，请选择其他下载目录':

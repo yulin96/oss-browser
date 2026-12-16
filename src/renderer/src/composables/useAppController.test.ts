@@ -155,6 +155,27 @@ describe('object action contracts', () => {
     expect(controller.previewUrl.value.split('\n')).toHaveLength(2)
   })
 
+  it('requires fresh credentials and endpoint confirmation for an unreadable profile', async () => {
+    const { controller } = await fixture()
+    controller.auth.accessKeySecret = 'previous'
+    controller.selectProfileForLogin({
+      id: 'oss.example|old',
+      label: 'old',
+      endpoint: 'oss.example',
+      endpointMode: 'custom',
+      accessKeyId: 'old',
+      secure: true,
+      remember: true,
+      hasCdnCredentials: false,
+      needsLogin: true
+    })
+    expect(controller.selectedLoginProfileId.value).toBeNull()
+    expect(controller.auth.accessKeyId).toBe('old')
+    expect(controller.auth.accessKeySecret).toBe('')
+    expect(controller.auth.endpoint).toBe('')
+    expect(controller.errorMessage.value).toContain('重新输入登录信息')
+  })
+
   it.each([
     { remember: false, saveSucceeds: true },
     { remember: true, saveSucceeds: false },

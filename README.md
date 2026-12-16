@@ -7,7 +7,7 @@ This project is inspired by [Alibaba OSS Browser](https://github.com/aliyun/oss-
 ## Features
 
 - AccessKey and STS login
-- Credentials protected by AES-256-GCM with an OS keyring key
+- Saved credentials protected by Windows DPAPI or AES-256-GCM with a macOS or Linux keyring key
 - Bucket, folder, and object creation, upload, download, copy, move, delete, and permission management
 - Direct navigation with `oss://bucket/path/` addresses
 - Per-account home locations and favorites
@@ -158,6 +158,8 @@ The workflow also keeps the stable `oss-browser-latest-arm64.dmg` and
 ## Local Data and Permissions
 
 When upgrading from the Electron client, install the Tauri version manually and sign in again. Previous credentials, favorites, preferences and transfer checkpoints remain in the old data directory. They are not imported automatically.
+
+On Windows, new and updated credentials use DPAPI under the current Windows user. Earlier Tauri profiles remain readable if their original keyring key is available. If a profile is marked “Sign in again”, re-enter your connection details and enable “Remember sign-in” to replace that account's saved credentials. Development and installed builds use separate profile stores.
 
 Saved credentials are encrypted with the operating system's secure storage. The application also stores account-specific home locations, favorites, display settings, and transfer checkpoints locally. The transfer list lasts for the current session.
 

@@ -309,6 +309,7 @@ const {
             <span class="profile-access-key">{{ profile.accessKeyId }}</span>
             <div class="profile-meta">
               <span>{{ profile.endpointMode === 'public' ? t('公共云') : profile.endpoint }}</span>
+              <span v-if="profile.needsLogin">{{ t('需重新登录') }}</span>
               <span v-if="profile.hasCdnCredentials" class="profile-cdn-status">
                 {{ t('CDN 已配置') }}
               </span>
@@ -319,10 +320,16 @@ const {
           </div>
           <div class="row-actions">
             <AppButton
+              v-if="!profile.needsLogin"
               :label="profile.hasCdnCredentials ? t('修改 CDN 凭证') : t('配置 CDN 凭证')"
               @click="openCdnCredentials(profile)"
             />
-            <AppButton :label="t('连接')" tone="primary" @click="useProfile(profile)" />
+            <AppButton
+              v-if="!profile.needsLogin"
+              :label="t('连接')"
+              tone="primary"
+              @click="useProfile(profile)"
+            />
             <AppButton :label="t('删除')" tone="danger" @click="removeProfile(profile)" />
           </div>
         </div>

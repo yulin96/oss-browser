@@ -197,7 +197,10 @@ function chooseProfile(profile: SavedProfileSummary): void {
                 :aria-selected="profile.id === selectedLoginProfileId"
                 @mousedown.prevent="chooseProfile(profile)"
               >
-                <strong>{{ profile.label }}</strong>
+                <strong
+                  >{{ profile.label
+                  }}{{ profile.needsLogin ? ' · ' + t('需重新登录') : '' }}</strong
+                >
                 <span>{{ profile.accessKeyId }}</span>
                 <small>{{
                   profile.endpointMode === 'public' ? t('公共云') : profile.endpoint

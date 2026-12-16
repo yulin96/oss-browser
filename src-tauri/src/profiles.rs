@@ -68,15 +68,29 @@ pub fn run(root: &Path, service: &str, ch: &str, args: &Value) -> Reply {
         }
     }
     if ch == "profiles:list" {
-        if entries.is_empty() {
-            return Ok(json!([]));
+        let reader = credentials::ProfileReader::default();
+        let mut profiles = Vec::with_capacity(entries.len());
+        for entry in &entries {
+            match reader.read(service, entry) {
+                Ok(profile) => profiles.push(summary(&profile)),
+                #[cfg(windows)]
+                Err(_) => {
+                    // Keep inaccessible records in place. The ID already contains
+                    // the endpoint and public key ID, but no secret or token.
+                    let (endpoint, access_key) =
+                        strv(&entry["id"]).rsplit_once('|').unwrap_or_default();
+                    profiles.push(json!({
+                        "id":entry["id"], "label":entry["label"], "needsLogin":true,
+                        "endpoint":endpoint, "accessKeyId":access_key, "secure":true,
+                        "endpointMode":if endpoint=="oss-cn-hangzhou.aliyuncs.com" {"public"} else {"custom"},
+                        "remember":true, "hasCdnCredentials":false
+                    }));
+                }
+                #[cfg(not(windows))]
+                Err(e) => return Err(e),
+            }
         }
-        return Ok(Value::Array(
-            credentials::open_profiles(service, &entries)?
-                .iter()
-                .map(summary)
-                .collect(),
-        ));
+        return Ok(Value::Array(profiles));
     }
     let id = required(if ch == "profiles:save" {
         &args[0]["id"]
@@ -91,9 +105,7 @@ pub fn run(root: &Path, service: &str, ch: &str, args: &Value) -> Reply {
             args[0].clone()
         } else {
             let stored = &entries[index.ok_or("未找到已保存账号")?];
-            let mut p = credentials::open_profiles(service, std::slice::from_ref(stored))?
-                .pop()
-                .ok_or("未找到已保存账号")?;
+            let mut p = credentials::ProfileReader::default().read(service, stored)?;
             match ch {
                 "profiles:connect" => return Ok(p),
                 "profiles:setSecure" => p["config"]["secure"] = args[1].clone(),
@@ -117,6 +129,58 @@ pub fn run(root: &Path, service: &str, ch: &str, args: &Value) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn windows_account_round_trip_with_inaccessible_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let path = root.join("profiles-v2.json");
+        let locked =
+            json!({"id":"oss.example|old","label":"old","encryptedConfig":"dpapi-v1:broken"});
+        atomic(&path, &json!([locked])).unwrap();
+        let id = "oss.example|new";
+        let config = json!({
+            "endpoint":"oss.example","accessKeyId":"new","accessKeySecret":"test-primary-secret",
+            "stsToken":"test-session-token","secure":true,"remember":true,
+            "cdnCredentials":{"accessKeyId":"cdn","accessKeySecret":"test-cdn-secret"}
+        });
+        let call = |ch, args| run(root, "test-app", ch, &args).unwrap();
+        call(
+            "profiles:save",
+            json!([{"id":id,"label":"测试","config":config}]),
+        );
+        let stored = fs::read_to_string(&path).unwrap();
+        let records: Value = serde_json::from_str(&stored).unwrap();
+        assert!(strv(&records[0]["encryptedConfig"]).starts_with("dpapi-v1:"));
+        assert_eq!(records[1], locked);
+        let list = call("profiles:list", json!([]));
+        assert_eq!(list[0]["cdnAccessKeyId"], "cdn");
+        assert_eq!(list[1]["needsLogin"], true);
+        assert_eq!(list[1]["accessKeyId"], "old");
+        assert_eq!(fs::read_to_string(&path).unwrap(), stored);
+        for secret in [
+            "test-primary-secret",
+            "test-session-token",
+            "test-cdn-secret",
+        ] {
+            assert!(!stored.contains(secret));
+            assert!(!list.to_string().contains(secret));
+        }
+        assert_eq!(call("profiles:connect", json!([id]))["config"], config);
+        call("profiles:setSecure", json!([id, false]));
+        call("profiles:setCdnCredentials", json!([id, null]));
+        let updated = call("profiles:connect", json!([id]));
+        assert_eq!(updated["config"]["secure"], false);
+        assert!(updated["config"]["cdnCredentials"].is_null());
+        call(
+            "profiles:save",
+            json!([{"id":locked["id"],"label":"old","config":{"accessKeyId":"old"}}]),
+        );
+        let list = call("profiles:list", json!([]));
+        assert_eq!(list.as_array().unwrap().len(), 2);
+        assert!(list[1]["needsLogin"].is_null());
+    }
+
     #[test]
     fn summary_excludes_secrets() {
         let v = summary(

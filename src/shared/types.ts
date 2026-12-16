@@ -54,6 +54,7 @@ export interface SavedProfile {
 export interface SavedProfileSummary {
   id: string
   label: string
+  needsLogin?: boolean
   alias?: string
   endpoint: string
   endpointMode: EndpointMode

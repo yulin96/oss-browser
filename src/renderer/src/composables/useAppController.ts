@@ -910,8 +910,9 @@ export function useAppController() {
     try {
       const session = JSON.parse(raw) as SessionState
       const profile = savedProfiles.value.find((item) => item.id === session.profileId)
-      if (!profile) {
+      if (!profile || profile.needsLogin) {
         localStorage.removeItem('oss-browser-session')
+        if (profile?.needsLogin) selectProfileForLogin(profile)
         return
       }
       const connection = await window.ossBrowser.profiles.connect(profile.id)
@@ -971,8 +972,14 @@ export function useAppController() {
 
   function selectProfileForLogin(profile: SavedProfileSummary): void {
     applyProfileSummary(profile)
-    selectedLoginProfileId.value = profile.id
-    errorMessage.value = ''
+    selectedLoginProfileId.value = profile.needsLogin ? null : profile.id
+    if (profile.needsLogin) {
+      // The endpoint in a locked record has not been authenticated.
+      if (profile.endpointMode !== 'public') auth.endpoint = ''
+      errorMessage.value = t('无法解密此账号，请重新输入登录信息。')
+    } else {
+      errorMessage.value = ''
+    }
   }
 
   function clearSelectedLoginProfile(): void {
