@@ -1,7 +1,7 @@
 {
   "name": "oss-browser",
   "productName": "OSS Browser",
-  "version": "0.5.17",
+  "version": "0.6.0",
   "description": "An independent third-party desktop client for Alibaba Cloud OSS",
   "license": "MIT",
   "author": "yulin96 (https://github.com/yulin96)",
