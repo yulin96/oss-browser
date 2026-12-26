@@ -3,7 +3,7 @@ name: CI
 on:
   push:
     branches:
-      - '**'
+      - main
   pull_request:
   workflow_dispatch:
 
@@ -11,14 +11,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
-    name: Check
+  web:
+    name: Web Checks
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 15
 
     steps:
       - name: Check out source
@@ -36,8 +36,83 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Typecheck, lint, and unit test in parallel
+        shell: bash
+        run: |
+          set -euo pipefail
+          log_dir="$RUNNER_TEMP/web-checks"
+          mkdir -p "$log_dir"
+          names=()
+          pids=()
+
+          start() {
+            local name="$1"
+            shift
+            names+=("$name")
+            "$@" > "$log_dir/$name.log" 2>&1 &
+            pids+=("$!")
+          }
+
+          start typecheck-node pnpm typecheck:node
+          start typecheck-web pnpm typecheck:web
+          start lint pnpm lint
+          start test pnpm test
+
+          failed=0
+          for i in "${!pids[@]}"; do
+            name="${names[$i]}"
+            if wait "${pids[$i]}"; then
+              echo "::group::$name (passed)"
+              cat "$log_dir/$name.log"
+              echo "::endgroup::"
+            else
+              status=$?
+              echo "::error::$name failed with exit code $status"
+              echo "::group::$name (failed)"
+              cat "$log_dir/$name.log"
+              echo "::endgroup::"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+  renderer:
+    name: Renderer Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+
+      - name: Test renderer interactions
+        run: pnpm test:renderer
+
+  rust:
+    name: Rust Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
       - name: Install Linux desktop dependencies
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev patchelf
@@ -49,21 +124,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
       - name: Check Tauri host
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
-
-      - name: Check types
-        run: pnpm typecheck
-
-      - name: Lint source
-        run: pnpm lint
-
-      - name: Test application
-        run: pnpm test
-
-      - name: Install Chromium
-        run: pnpm exec playwright install --with-deps --only-shell chromium
-
-      - name: Test renderer interactions
-        run: pnpm test:renderer
