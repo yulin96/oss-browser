@@ -37,12 +37,13 @@ describe('update confirmation', () => {
     }
   )
   it.each([
-    ['darwin', '手动下载', '发现新版本 0.6.0，请前往 GitHub 下载'],
-    ['win32', '下载更新', '新版本 0.6.0 已发布，是否现在下载？'],
-    ['linux', '下载更新', '新版本 0.6.0 已发布，是否现在下载？']
+    ['darwin', false, '下载更新', '发现新版本 0.6.0', '新版本 0.6.0 已发布，是否现在下载？'],
+    ['darwin', true, '手动下载', '发现新版本 0.6.0，请前往 GitHub 下载', '发现新版本 0.6.0，请前往 GitHub 下载'],
+    ['win32', false, '下载更新', '发现新版本 0.6.0', '新版本 0.6.0 已发布，是否现在下载？'],
+    ['linux', false, '下载更新', '发现新版本 0.6.0', '新版本 0.6.0 已发布，是否现在下载？']
   ])(
-    'describes the update action on %s and waits for confirmation',
-    async (platform, label, text) => {
+    'describes the update action on %s (manual=%s) and waits for confirmation',
+    async (platform, manual, label, description, text) => {
       const requestConfirmation = vi.fn<(request: ConfirmationRequest) => void>()
       const download = vi.fn(async () => undefined)
       const removeListener = vi.fn()
@@ -56,6 +57,7 @@ describe('update confirmation', () => {
           updates: {
             getState: async () => ({
               status: 'available',
+              manual,
               version: '0.6.0',
               releaseNotes: '新版本说明'
             }),
@@ -67,9 +69,7 @@ describe('update confirmation', () => {
       const updates = useAppUpdates(requestConfirmation)
       await updates.initializeUpdates()
       expect(updates.updateButtonLabel.value).toBe(label)
-      expect(updates.updateDescription.value).toBe(
-        platform === 'darwin' ? '发现新版本 0.6.0，请前往 GitHub 下载' : '发现新版本 0.6.0'
-      )
+      expect(updates.updateDescription.value).toBe(description)
       expect(requestConfirmation).toHaveBeenCalledOnce()
       const request = requestConfirmation.mock.calls[0][0]
       expect(request).toMatchObject({

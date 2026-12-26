@@ -215,7 +215,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           config=()
-          if [[ "$RUNNER_OS" != "macOS" && -n "$TAURI_UPDATER_PUBLIC_KEY" ]]; then
+          if [[ -n "$TAURI_UPDATER_PUBLIC_KEY" ]]; then
             test -n "$TAURI_SIGNING_PRIVATE_KEY"
             node -e "require('node:fs').writeFileSync('out-updater.json', JSON.stringify({bundle:{createUpdaterArtifacts:true},plugins:{updater:{pubkey:process.env.TAURI_UPDATER_PUBLIC_KEY}}}))"
             config=(--config out-updater.json)

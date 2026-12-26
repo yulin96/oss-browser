@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- macOS (Apple Silicon) 支持应用内自动下载、验签并重启安装更新。
+
 ## v0.6.3
 
 - 修复新建文件夹、创建软链接等空请求体 OSS 操作返回 `HTTP 411 MissingContentLength` 失败的问题。

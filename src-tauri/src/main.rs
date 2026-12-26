@@ -138,13 +138,11 @@ fn show_main(app: &AppHandle) {
     }
 }
 fn main() {
-    let builder =
-        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _, _| {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_main(app)
-        }));
-    #[cfg(not(target_os = "macos"))]
-    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
-    builder
+        }))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())

@@ -6,14 +6,19 @@ import { parse } from 'yaml'
 import { describe, expect, it } from 'vitest'
 
 describe('GitHub release configuration', () => {
-  it('publishes only complete Windows and Linux update signatures', async () => {
+  it('publishes only complete macOS, Windows and Linux update signatures', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'oss-update-'))
     try {
+      await writeFile(join(dir, 'oss-browser-1.0.1-arm64.app.tar.gz.sig'), 'mac-signature')
       await writeFile(join(dir, 'oss-browser-1.0.1-x64.exe.sig'), 'win-signature')
       await expect(manifest('1.0.1', 'changes', dir)).rejects.toThrow()
       await writeFile(join(dir, 'oss-browser-1.0.1-x64.AppImage.sig'), 'linux-signature')
       const result = await manifest('1.0.1', 'changes', dir)
       expect(result.platforms).toEqual({
+        'darwin-aarch64': {
+          signature: 'mac-signature',
+          url: 'https://github.com/yulin96/oss-browser/releases/download/v1.0.1/oss-browser-1.0.1-arm64.app.tar.gz'
+        },
         'windows-x86_64': {
           signature: 'win-signature',
           url: 'https://github.com/yulin96/oss-browser/releases/download/v1.0.1/oss-browser-1.0.1-x64.exe'
@@ -58,6 +63,7 @@ describe('GitHub release configuration', () => {
     )
     expect(packaging.run).toContain('pnpm exec tauri build --bundles ${{ matrix.bundles }}')
     expect(packaging.run).toContain('node scripts/release-assets.mjs collect')
+    expect(packaging.run).not.toContain('"$RUNNER_OS" != "macOS"')
     expect(workflow.jobs.release.needs).toEqual(['verify', 'build'])
     expect(
       workflow.jobs.verify.steps.some((step: { run?: string }) =>

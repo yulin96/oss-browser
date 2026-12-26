@@ -2,17 +2,10 @@ use serde_json::Value;
 use tauri::AppHandle;
 
 pub fn enabled() -> bool {
-    !cfg!(target_os = "macos")
-        && option_env!("TAURI_UPDATER_PUBLIC_KEY").is_some_and(|s| !s.trim().is_empty())
+    option_env!("TAURI_UPDATER_PUBLIC_KEY").is_some_and(|s| !s.trim().is_empty())
         && (!cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_some())
 }
 
-#[cfg(target_os = "macos")]
-pub async fn run(_: &AppHandle, _: &str, _: Value) -> Result<Value, String> {
-    Err("请前往 GitHub 下载".into())
-}
-
-#[cfg(not(target_os = "macos"))]
 pub async fn run(app: &AppHandle, action: &str, data: Value) -> Result<Value, String> {
     use serde_json::json;
     use tauri::Emitter;

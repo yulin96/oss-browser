@@ -20,6 +20,7 @@ async function collect(version) {
   }
   if (process.platform === 'darwin') {
     await copy('dmg', '.dmg')
+    if (signed) await copy('macos', '.app.tar.gz', true)
     execFileSync('ditto', [
       '-c',
       '-k',
@@ -38,11 +39,12 @@ async function collect(version) {
 
 export async function manifest(version, notes, root) {
   const platforms = {}
-  for (const [platform, extension] of [
-    ['windows-x86_64', 'exe'],
-    ['linux-x86_64', 'AppImage']
+  for (const [platform, arch, extension] of [
+    ['darwin-aarch64', 'arm64', 'app.tar.gz'],
+    ['windows-x86_64', 'x64', 'exe'],
+    ['linux-x86_64', 'x64', 'AppImage']
   ]) {
-    const file = 'oss-browser-' + version + '-x64.' + extension
+    const file = 'oss-browser-' + version + '-' + arch + '.' + extension
     const signature = (await readFile(join(root, file + '.sig'), 'utf8')).trim()
     if (!signature) throw new Error('Missing signature for ' + file)
     platforms[platform] = {

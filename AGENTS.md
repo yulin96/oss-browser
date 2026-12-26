@@ -43,7 +43,7 @@ Repository: <https://github.com/yulin96/oss-browser>
 - Publish installation packages and update manifests only to GitHub Releases. Do not upload release files to OSS or require OSS release credentials.
 - The Git tag must match the `package.json` version with a leading `v`.
 - Keep `.github/workflows/release.yml` capable of producing macOS ARM64, Windows x64, and Linux x64 packages.
-- On macOS, check for updates in the app but direct users to GitHub Releases for downloads. Do not download or install updates in the app.
+- Support signed Tauri in-app updates on macOS ARM64, Windows x64, and Linux AppImage; fall back to GitHub Releases manual downloads for unsigned builds and Linux DEB installs.
 - Keep `release-notes.md` as the versioned user-facing changelog, with `## 未发布` at the top. Update that section in the same change whenever functionality, UI, behavior, compatibility, or a user-visible bug fix changes. Publish with `pnpm release:patch`, `pnpm release:minor`, `pnpm release:major`, or `pnpm release X.Y.Z`; it archives the section, including when empty, updates `package.json`, validates, commits, tags, and pushes. Release automation extracts only that version. Do not add test-only, formatting, refactoring, or internal build details.
 - Do not commit generated `dist` packages to the repository.
 - Treat Apple signing, notarization, and Windows signing credentials as GitHub secrets. Never commit signing credentials.

@@ -106,12 +106,11 @@ The workflow in [`.github/workflows/release.yml`](.github/workflows/release.yml)
 After every platform finishes successfully, the workflow creates a GitHub Release and uploads all packages to it.
 Installers and update manifests are hosted only on the public GitHub Releases page; releases no longer
 require OSS variables or credentials. New releases become public after their files have been uploaded.
-For signed Windows and Linux AppImage updates, set the GitHub repository variable
+For signed macOS ARM64, Windows x64, and Linux AppImage updates, set the GitHub repository variable
 `TAURI_UPDATER_PUBLIC_KEY` and secrets `TAURI_SIGNING_PRIVATE_KEY` and
-`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. The release job combines both signatures into
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. The release job combines all platform signatures into
 `latest.json`. The app verifies the downloaded package before offering installation.
 Builds without an updater key and Linux DEB installs open GitHub for manual updates.
-macOS always opens the matching GitHub DMG in the browser.
 
 Older versions configured to check OSS must be upgraded manually once to switch to the GitHub update
 source.

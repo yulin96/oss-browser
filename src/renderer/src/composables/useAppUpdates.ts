@@ -13,8 +13,7 @@ export function useAppUpdates(requestConfirmation: (request: ConfirmationRequest
   disposeUpdates: () => void
   handleUpdateAction: () => Promise<void>
 } {
-  const manualInstall = () =>
-    updateState.value.manual || window.ossBrowser.system.platform === 'darwin'
+  const manualInstall = () => Boolean(updateState.value.manual)
   const appVersion = ref('')
   const currentReleaseNotes = ref('')
   const updateState = ref<UpdateState>({ status: 'idle' })
