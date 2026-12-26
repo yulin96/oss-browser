@@ -1,8 +1,8 @@
 cask "oss-browser" do
   depends_on arch: :arm64
 
-  version "0.6.3"
-  sha256 "7d69780492cb027bcadde23040352639b688c2ae9ddee10e49392e44d8222289"
+  version "0.6.4"
+  sha256 "dde494abdd6f4cd161b2c1fe10f8cfdec73e8e8406e74fe83c19dffcd21c91bc"
 
   url "https://github.com/yulin96/oss-browser/releases/download/v#{version}/oss-browser-#{version}-arm64.dmg"
   name "OSS Browser"
