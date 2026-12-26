@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- 修复新建文件夹、创建软链接等空请求体 OSS 操作返回 `HTTP 411 MissingContentLength` 失败的问题。
 - 不再提供 macOS Intel (x64) 安装包，macOS 仅支持 Apple Silicon (ARM64)。
 
 ## v0.6.2

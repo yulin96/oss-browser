@@ -192,6 +192,7 @@ impl Cloud {
         self.body(r, reqwest::Body::default()).await
     }
     pub async fn body(&self, r: Request, body: impl Into<reqwest::Body>) -> Result<Response> {
+        let body = body.into();
         let retries =
             if matches!(r.method.as_str(), "GET" | "HEAD") && !r.headers.contains_key("range") {
                 self.setting("retryTimes", 5).min(10)
@@ -206,8 +207,14 @@ impl Cloud {
         let mut builder = self
             .http
             .request(r.method.parse().map_err(|_| "无效请求方法")?, url)
-            .timeout(self.timeout())
-            .body(body);
+            .timeout(self.timeout());
+        if matches!(r.method.as_str(), "PUT" | "POST")
+            && !headers.contains_key("content-length")
+            && let Some(bytes) = body.as_bytes()
+        {
+            builder = builder.header("content-length", bytes.len());
+        }
+        builder = builder.body(body);
         for (k, v) in headers {
             builder = builder.header(k, v)
         }

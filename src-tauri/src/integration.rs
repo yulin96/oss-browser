@@ -702,6 +702,44 @@ async fn prepared_uploads_only_replace_confirmed_conflicts() {
 }
 
 #[tokio::test]
+async fn empty_put_and_post_requests_send_content_length_zero() {
+    let f = Fixture::new(|c| {
+        if matches!(c.method, Method::PUT | Method::POST)
+            && c.headers.get("content-length").and_then(|v| v.to_str().ok()) != Some("0")
+        {
+            return (
+                StatusCode::LENGTH_REQUIRED,
+                "<Error><Code>MissingContentLength</Code></Error>",
+            )
+                .into_response();
+        }
+        if c.method == Method::HEAD {
+            return (StatusCode::OK, [("etag", "\"e1\"")]).into_response();
+        }
+        if c.uri.query() == Some("uploads") {
+            return "<InitiateMultipartUploadResult><UploadId>u1</UploadId></InitiateMultipartUploadResult>"
+                .into_response();
+        }
+        (StatusCode::OK, [("etag", "\"e2\"")]).into_response()
+    })
+    .await;
+    f.cloud
+        .oss("objects:createFolder", &json!(["bucket", "name123"]))
+        .await
+        .unwrap();
+    f.cloud
+        .oss("objects:createSymlink", &json!(["bucket", "link", "target.txt"]))
+        .await
+        .unwrap();
+    f.cloud
+        .oss("objects:saveText", &json!(["bucket", "empty.txt", "", "\"e1\""]))
+        .await
+        .unwrap();
+    let r = f.cloud.request("POST", "bucket", "big.bin").unwrap().q("uploads", "");
+    f.cloud.text(r).await.unwrap();
+}
+
+#[tokio::test]
 async fn creates_never_overwrite_existing_objects() {
     let f = Fixture::new(|c| {
         if c.headers.contains_key("x-oss-forbid-overwrite") {

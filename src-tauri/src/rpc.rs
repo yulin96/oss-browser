@@ -145,6 +145,7 @@ impl Cloud {
             .post(url)
             .timeout(self.timeout())
             .header("accept", "application/json")
+            .header("content-length", body.len())
             .body(body);
         for (k, v) in headers {
             req = req.header(k, v)
