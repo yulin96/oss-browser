@@ -53,8 +53,18 @@ describe('GitHub release configuration', () => {
     const packaging = workflow.jobs.build.steps.find(
       (step: { name: string }) => step.name === 'Package native application'
     )
-    expect(packaging.run).toContain('pnpm build --bundles ${{ matrix.bundles }}')
-    const steps = [...workflow.jobs.build.steps, ...workflow.jobs.release.steps]
+    expect(packaging.run).toContain('pnpm exec tauri build --bundles ${{ matrix.bundles }}')
+    expect(workflow.jobs.release.needs).toEqual(['verify', 'build'])
+    expect(
+      workflow.jobs.verify.steps.some((step: { run?: string }) =>
+        (step.run ?? '').includes('pnpm test:rust')
+      )
+    ).toBe(true)
+    const steps = [
+      ...workflow.jobs.verify.steps,
+      ...workflow.jobs.build.steps,
+      ...workflow.jobs.release.steps
+    ]
     expect(
       steps
         .flatMap((step: { env?: Record<string, string> }) => Object.keys(step.env ?? {}))

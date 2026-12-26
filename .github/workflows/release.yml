@@ -13,6 +13,121 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    name: Verify Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Start installing Linux desktop dependencies
+        shell: bash
+        run: |
+          (
+            set +e
+            update() {
+              sudo apt-get update \
+                -o Acquire::Languages=none \
+                -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false \
+                -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false
+            }
+            { update || { sleep 5 && update; } || { sleep 10 && update; }; } &&
+              sudo apt-get install -y --no-install-recommends \
+                libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev
+            echo "$?" > "$RUNNER_TEMP/apt-status"
+          ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Verify tag version
+        shell: bash
+        run: |
+          PACKAGE_VERSION="$(node -p "require('./package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "v${PACKAGE_VERSION}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match package version v${PACKAGE_VERSION}."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Set up stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Restore Rust cache from main
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          prefix-key: v0-rust-check
+          add-job-id-key: false
+          save-if: false
+
+      - name: Typecheck, lint, and unit test in parallel
+        shell: bash
+        run: |
+          set -euo pipefail
+          log_dir="$RUNNER_TEMP/verify-web"
+          mkdir -p "$log_dir"
+          names=()
+          pids=()
+
+          start() {
+            local name="$1"
+            shift
+            names+=("$name")
+            "$@" > "$log_dir/$name.log" 2>&1 &
+            pids+=("$!")
+          }
+
+          start typecheck-node pnpm typecheck:node
+          start typecheck-web pnpm typecheck:web
+          start lint pnpm lint
+          start test pnpm test
+
+          failed=0
+          for i in "${!pids[@]}"; do
+            name="${names[$i]}"
+            if wait "${pids[$i]}"; then
+              echo "::group::$name (passed)"
+              cat "$log_dir/$name.log"
+              echo "::endgroup::"
+            else
+              status=$?
+              echo "::error::$name failed with exit code $status"
+              echo "::group::$name (failed)"
+              cat "$log_dir/$name.log"
+              echo "::endgroup::"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+      - name: Finish installing Linux desktop dependencies
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          for _ in $(seq 280); do
+            test -s "$RUNNER_TEMP/apt-status" && break
+            sleep 1
+          done
+          echo "::group::apt-get output"
+          cat "$RUNNER_TEMP/apt.log"
+          echo "::endgroup::"
+          test -s "$RUNNER_TEMP/apt-status" || { echo "::error::apt-get did not finish in 280s"; exit 1; }
+          exit "$(cat "$RUNNER_TEMP/apt-status")"
+
+      - name: Test Rust backend
+        run: pnpm test:rust
+
   build:
     name: Build ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -38,6 +153,24 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v6
 
+      - name: Start installing Linux desktop dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          (
+            set +e
+            update() {
+              sudo apt-get update \
+                -o Acquire::Languages=none \
+                -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false \
+                -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false
+            }
+            { update || { sleep 5 && update; } || { sleep 10 && update; }; } &&
+              sudo apt-get install -y --no-install-recommends \
+                libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev patchelf
+            echo "$?" > "$RUNNER_TEMP/apt-status"
+          ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
+
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
 
@@ -46,9 +179,6 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
 
       - name: Verify tag version
         shell: bash
@@ -59,31 +189,26 @@ jobs:
             exit 1
           fi
 
-      - name: Install Linux desktop dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev patchelf
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Set up stable Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-
-      - name: Check types
-        run: pnpm typecheck
-
-      - name: Lint source
-        run: pnpm lint
-
-      - name: Test application
-        run: pnpm test
-
-      - name: Test Rust backend
-        run: pnpm test:rust
+      - name: Finish installing Linux desktop dependencies
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          for _ in $(seq 280); do
+            test -s "$RUNNER_TEMP/apt-status" && break
+            sleep 1
+          done
+          echo "::group::apt-get output"
+          cat "$RUNNER_TEMP/apt.log"
+          echo "::endgroup::"
+          test -s "$RUNNER_TEMP/apt-status" || { echo "::error::apt-get did not finish in 280s"; exit 1; }
+          exit "$(cat "$RUNNER_TEMP/apt-status")"
 
       - name: Package native application
         shell: bash
@@ -100,7 +225,7 @@ jobs:
           else
             unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
           fi
-          pnpm build --bundles ${{ matrix.bundles }} "${config[@]}"
+          pnpm exec tauri build --bundles ${{ matrix.bundles }} "${config[@]}"
           node scripts/release-assets.mjs collect
 
       - name: Upload packaged files
@@ -112,23 +237,16 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: build
+    needs: [verify, build]
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
         uses: actions/checkout@v6
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v6
-
       - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
           node-version: 24
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
 
       - name: Download packaged files
         uses: actions/download-artifact@v4
