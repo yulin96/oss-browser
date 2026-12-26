@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import type { AddressInfo } from 'node:net'
+import { availableParallelism } from 'node:os'
 import { after, before, describe, it, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
@@ -86,7 +87,10 @@ function pdfWithRotation(rotation: number): string {
   return `${pdf}trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
 }
 
-describe('renderer regression properties', { timeout: 45_000 }, () => {
+describe(
+  'renderer regression properties',
+  { timeout: 45_000, concurrency: Math.max(1, Math.min(4, availableParallelism())) },
+  () => {
   let server: ViteDevServer
   let browser: Browser
   let origin: string
