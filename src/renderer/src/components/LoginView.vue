@@ -24,6 +24,7 @@ const props = defineProps<{ controller: AppController }>()
 const {
   savedProfiles,
   selectedLoginProfileId,
+  selectedLoginProfile,
   auth,
   authTask,
   errorMessage,
@@ -279,7 +280,11 @@ function chooseProfile(profile: SavedProfileSummary): void {
         </div>
         <div class="login-actions">
           <AppButton
-            :label="auth.cdnCredentials ? t('修改 CDN 凭证') : t('配置 CDN 凭证')"
+            :label="
+              selectedLoginProfile?.hasCdnCredentials || auth.cdnCredentials
+                ? t('修改 CDN 凭证')
+                : t('配置 CDN 凭证')
+            "
             :icon="KeyRound"
             @click="openCdnCredentials()"
           />

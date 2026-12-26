@@ -160,6 +160,50 @@ describe('useTransfers', () => {
     expect(state.transferSummaries.value.upload).toMatchObject({ done: 250, total: 250 })
   })
 
+  it('keeps new-account transfers when an old clear request finishes', async () => {
+    const state = useTransfers((request) => {
+      confirmation = request
+    })
+    state.initializeTransfers()
+    listener(transfer())
+    const pending = Promise.withResolvers<void>()
+    cancelAll.mockReturnValueOnce(pending.promise)
+    state.confirmDeleteAllTransfers()
+    const clearing = confirmation!.action()
+    state.resetTransfers()
+    listener(transfer({ id: 'next', batchId: 'next-batch' }))
+    pending.resolve()
+    await clearing
+    expect(state.visibleTransfers.value.map((item) => item.id)).toEqual(['next'])
+  })
+
+  it('keeps listening if cancellation fails', async () => {
+    const state = useTransfers((request) => {
+      confirmation = request
+    })
+    state.initializeTransfers()
+    listener(transfer())
+    cancelAll.mockRejectedValueOnce(new Error('failed'))
+    state.confirmDeleteAllTransfers()
+    await expect(confirmation!.action()).rejects.toThrow('failed')
+    listener(transfer({ status: 'done', progress: 1, batchDone: 1 }))
+    expect(state.visibleTransfers.value[0].status).toBe('done')
+  })
+
+  it('preserves running and failed records and removes completed entries from the count once', () => {
+    const state = useTransfers(() => undefined)
+    state.initializeTransfers()
+    listener(transfer({ id: 'active' }))
+    listener(transfer({ id: 'failed', status: 'error' }))
+    for (let n = 1; n <= 250; n++) {
+      listener(transfer({ id: String(n), status: 'done', batchDone: n }))
+    }
+    state.clearCompletedTransferRecords()
+    expect(state.visibleTransfers.value.map((item) => item.id)).toEqual(['failed', 'active'])
+    listener(transfer({ id: 'active', status: 'done', batchDone: 251 }))
+    expect(state.activeTransferSummary.value).toMatchObject({ done: 1, total: 750 })
+  })
+
   it('ignores delayed progress after deleting a transfer batch', async () => {
     const state = useTransfers((request) => {
       confirmation = request

@@ -247,6 +247,7 @@ function cacheTaskStatusClass(status: string): string {
             :label="t('提交刷新')"
             tone="primary"
             :disabled="!cacheForm.objectPath"
+            aria-keyshortcuts="Enter"
             @click="confirmCacheRefresh"
           />
         </template>
@@ -290,7 +291,6 @@ function cacheTaskStatusClass(status: string): string {
                   type="number"
                   min="1"
                   :max="shareMaxExpiry"
-                  @keydown.enter="createShareLink"
                 />
               </div>
             </div>
@@ -298,6 +298,7 @@ function cacheTaskStatusClass(status: string): string {
               :label="t('生成')"
               tone="primary"
               :disabled="shareGenerating || !selectedDomain"
+              aria-keyshortcuts="Enter"
               @click="createShareLink"
             />
           </div>
@@ -320,6 +321,7 @@ function cacheTaskStatusClass(status: string): string {
                 :icon="shareCopied ? CircleCheck : Copy"
                 tone="default"
                 :disabled="shareGenerating"
+                aria-keyshortcuts="Enter"
                 @click="copyShareUrl"
               />
             </div>

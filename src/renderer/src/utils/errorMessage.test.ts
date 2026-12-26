@@ -38,3 +38,18 @@ describe('error presentation', () => {
     expect(describeError(message)).toEqual({ summary: message, details: undefined })
   })
 })
+
+it('keeps replacement patterns and braces in user names literal', () => {
+  const name = '$&-$$-{count}'
+  expect(translate('zh-CN', '{name} {count}', { name, count: 3 })).toBe(name + ' 3')
+})
+
+it('recognizes network failures from the Rust host', () => {
+  expect(describeError('网络请求失败 error sending request').summary).toBe(
+    '无法连接服务器，请检查网络后重试。'
+  )
+})
+
+it('treats inherited property names as plain text in external messages', () => {
+  expect(translate('en-US', 'constructor')).toBe('constructor')
+})

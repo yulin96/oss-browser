@@ -108,12 +108,6 @@ async fn dispatch(window: WebviewWindow, channel: String, args: Value) -> Reply 
     let app = window.app_handle();
     match channel.as_str() {
         "system:openExternal" => return open(app, &args[0]),
-        "system:revealFile" => {
-            app.opener()
-                .reveal_item_in_dir(args[0].as_str().ok_or("无效路径")?)
-                .map_err(|e| e.to_string())?;
-            return Ok(Value::Null);
-        }
         "system:writeClipboard" => {
             app.clipboard()
                 .write_text(args[0].as_str().ok_or("无效文本")?)

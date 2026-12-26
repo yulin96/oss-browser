@@ -50,6 +50,7 @@ const {
             :label="t('创建')"
             tone="primary"
             :disabled="!bucketForm.name"
+            aria-keyshortcuts="Enter"
             @click="createBucket"
         /></template>
       </ModalShell>
@@ -72,6 +73,7 @@ const {
           ><AppButton :label="t('取消')" @click="modal = null" /><AppButton
             :label="t('保存')"
             tone="primary"
+            aria-keyshortcuts="Enter"
             @click="applyBucketAcl"
         /></template>
       </ModalShell>

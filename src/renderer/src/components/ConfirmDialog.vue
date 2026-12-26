@@ -7,7 +7,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle
 } from '@/components/ui/alert-dialog'
+import { ref } from 'vue'
 import { t } from '../i18n'
+
+const confirmButton = ref<HTMLElement | null>(null)
+
+function handleEscape(event: KeyboardEvent): void {
+  if (event.repeat || event.isComposing || event.keyCode === 229) event.preventDefault()
+}
 
 defineProps<{
   open: boolean
@@ -29,6 +36,8 @@ const emit = defineEmits<{
   <AlertDialog :open="open" @update:open="emit('update:open', $event)">
     <AlertDialogContent
       class="border-(--border) bg-(--surface) text-foreground"
+      @open-auto-focus.prevent="confirmButton?.focus({ preventScroll: true })"
+      @escape-key-down="handleEscape"
       @after-leave="emit('after-leave')"
     >
       <AlertDialogHeader>
@@ -47,6 +56,7 @@ const emit = defineEmits<{
           {{ t('取消') }}
         </div>
         <div
+          ref="confirmButton"
           v-keyboard-click
           :class="`inline-flex h-9 items-center justify-center rounded-md px-4 text-sm font-medium ${
             destructive

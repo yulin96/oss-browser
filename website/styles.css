@@ -1550,6 +1550,14 @@ img {
 
   .section-heading h2,
   .experience h2,
+  .security h2,
+  .final-cta h2 {
+    white-space: normal;
+    text-wrap: balance;
+  }
+
+  .section-heading h2,
+  .experience h2,
   .security h2 {
     font-size: 38px;
   }

@@ -205,7 +205,7 @@ describe('renderer regression properties', { timeout: 45_000 }, () => {
               }
             },
             createFolder: async (_bucket: string, name: string) => window.fixtureCalls.push(name),
-            defaultDomain: async () => 'bucket.example.com',
+            defaultBaseUrl: async () => 'https://bucket.example.com/',
             domains: async () => ['assets.example.com'],
             isPublic: async () => false,
             signedUrls: async (_bucket: string, names: string[], expiry: number) =>
@@ -276,6 +276,28 @@ describe('renderer regression properties', { timeout: 45_000 }, () => {
     )
   }
 
+  it('keeps pagination and selection for a whitespace-only search', async (test) => {
+    const page = await workspace(test, { paginate: true })
+    const first = page.locator('[data-object-name] input').first()
+    await first.check()
+    await page.locator('.toolbar-search input').fill('   ')
+    assert.ok(await first.isChecked())
+    assert.ok(await page.getByRole('button', { name: '加载更多', exact: true }).isVisible())
+    assert.equal(await page.locator('.search-count-status').count(), 0)
+  })
+
+  it('does not present a failed list request as an empty directory', async (test) => {
+    const page = await workspace(test)
+    await page.evaluate(() => {
+      window.ossBrowser.objects.list = async () => {
+        throw new Error('AccessDenied')
+      }
+    })
+    await page.locator('.quick-nav [aria-label="刷新"]').click()
+    await page.locator('.error-strip').waitFor()
+    assert.equal(await page.locator('.empty-state').count(), 0)
+  })
+
   it('keeps the list and selection usable after an invalid continuation until refresh', async (test) => {
     const page = await workspace(test, { paginate: true, repeatMarker: true })
     const first = 'workspace/alpha.txt'
@@ -330,6 +352,104 @@ describe('renderer regression properties', { timeout: 45_000 }, () => {
     })
   }
 
+  it('submits a rename with plain Enter only when the action is enabled', async (test) => {
+    const page = await workspace(test)
+    await page.evaluate(() => {
+      window.ossBrowser.objects.move = async (_bucket, _source, target) => {
+        window.fixtureCalls.push(target)
+      }
+    })
+    await page.locator('[data-object-name="workspace/alpha.txt"]').click({ button: 'right' })
+    await page.locator('.context-menu').getByText('重命名', { exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '重命名' })
+    const input = dialog.getByRole('textbox')
+    await input.fill('')
+    await input.press('Enter')
+    await input.fill('新名字.txt')
+    await input.press('Shift+Enter')
+    await input.dispatchEvent('keydown', { key: 'Enter', repeat: true })
+    await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+    await input.dispatchEvent('keydown', { key: 'Escape', isComposing: true })
+    assert.deepEqual(await page.evaluate(() => window.fixtureCalls), [])
+    await input.press('Enter')
+    await dialog.waitFor({ state: 'hidden' })
+    assert.deepEqual(await page.evaluate(() => window.fixtureCalls), ['workspace/新名字.txt'])
+  })
+
+  it('keeps Enter on a focused cancel button and in multiline text', async (test) => {
+    const page = await workspace(test)
+    await page.getByRole('button', { name: '新建文件夹', exact: true }).click()
+    const folder = page.getByRole('dialog', { name: '新建文件夹' })
+    await folder.getByRole('textbox').fill('no-folder')
+    await folder.getByRole('button', { name: '取消', exact: true }).press('Enter')
+    await folder.waitFor({ state: 'hidden' })
+    assert.deepEqual(await page.evaluate(() => window.fixtureCalls), [])
+    await page.getByText('alpha.txt', { exact: true }).click()
+    const editor = page.getByRole('dialog').locator('textarea')
+    await editor.fill('one')
+    await editor.press('Enter')
+    await editor.pressSequentially('two')
+    assert.equal(await editor.inputValue(), 'one\ntwo')
+    await editor.press('Escape')
+    await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  })
+
+  it('handles Enter and Escape in the topmost confirmation only', async (test) => {
+    const page = await workspace(test)
+    await page.getByRole('button', { name: '设置', exact: true }).click()
+    await page.getByRole('button', { name: '管理账号', exact: true }).click()
+    const accounts = page.getByRole('dialog', { name: '已保存账号', exact: true })
+    const remove = accounts.getByRole('button', { name: '删除', exact: true })
+    const alert = page.getByRole('alertdialog')
+    await remove.click()
+    await alert.waitFor()
+    await page.keyboard.press('Escape')
+    await alert.waitFor({ state: 'hidden' })
+    assert.ok(await accounts.isVisible())
+    await remove.click()
+    await alert.waitFor()
+    await alert.getByRole('button', { name: '取消', exact: true }).press('Enter')
+    await alert.waitFor({ state: 'hidden' })
+    assert.deepEqual(await page.evaluate(() => window.fixtureCalls), [])
+    await remove.click()
+    await alert.waitFor()
+    const confirm = alert.getByRole('button', { name: '删除', exact: true })
+    await confirm.dispatchEvent('keydown', { key: 'Enter', repeat: true })
+    await confirm.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+    assert.equal(await alert.getAttribute('data-state'), 'open')
+    await page.keyboard.press('Enter')
+    await alert.waitFor({ state: 'hidden' })
+    await page.waitForFunction(() => window.fixtureCalls.length > 0)
+    assert.deepEqual(await page.evaluate(() => window.fixtureCalls), ['remove'])
+    assert.ok(await accounts.isVisible())
+    await accounts.dispatchEvent('keydown', { key: 'Escape', repeat: true })
+    assert.ok(await accounts.isVisible())
+    await page.keyboard.press('Escape')
+    await accounts.waitFor({ state: 'hidden' })
+    assert.ok(await page.getByRole('dialog', { name: '设置', exact: true }).isVisible())
+  })
+
+  it('skips a conflicting upload with Enter without replacing the object', async (test) => {
+    const page = await workspace(test)
+    await page.evaluate(() => {
+      window.ossBrowser.files.findUploadConflicts = async () => ({
+        id: 'prepared',
+        conflicts: [{ name: 'workspace/example.txt', displayName: 'example.txt' }]
+      })
+      window.ossBrowser.files.upload = async (_bucket, _prefix, _paths, options) => {
+        window.fixtureCalls.push(...(options?.skipNames ?? []))
+        return true
+      }
+    })
+    await page.getByRole('button', { name: '上传', exact: true }).click()
+    await page.locator('.upload-menu').getByText('上传文件', { exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '发现同名文件' })
+    await dialog.waitFor()
+    await page.keyboard.press('Enter')
+    await dialog.waitFor({ state: 'hidden' })
+    assert.deepEqual(await page.evaluate(() => window.fixtureCalls), ['workspace/example.txt'])
+  })
+
   it('enters the new folder and adds a back-history entry', async (test) => {
     const page = await workspace(test)
     const address = page.locator('.address-wrap input')
@@ -364,7 +484,8 @@ describe('renderer regression properties', { timeout: 45_000 }, () => {
       const dialog = page.getByRole('dialog', { name: '批量复制链接' })
       await dialog.getByLabel('访问域名').selectOption('assets.example.com')
       await dialog.getByLabel('有效期（秒）').fill('900')
-      await dialog.getByRole('button', { name: '生成', exact: true }).click()
+      if (menu) await page.keyboard.press('Enter')
+      else await dialog.getByRole('button', { name: '生成', exact: true }).click()
       const links = dialog.getByLabel('2 条链接')
       await links.waitFor()
       const expected = [
@@ -372,7 +493,8 @@ describe('renderer regression properties', { timeout: 45_000 }, () => {
         'https://assets.example.com/workspace/bravo.txt?expires=900'
       ].join('\n')
       assert.equal(await links.inputValue(), expected)
-      await dialog.getByRole('button', { name: '复制全部链接', exact: true }).click()
+      if (menu) await page.keyboard.press('Enter')
+      else await dialog.getByRole('button', { name: '复制全部链接', exact: true }).click()
       await dialog.getByRole('button', { name: '已复制', exact: true }).waitFor()
       assert.deepEqual(await page.evaluate(() => window.fixtureCalls), [expected])
       await expectSelected(page, ['workspace/alpha.txt', 'workspace/bravo.txt'])

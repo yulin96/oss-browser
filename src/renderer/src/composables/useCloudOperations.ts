@@ -20,13 +20,14 @@ export function useCloudOperations(options: {
   getSelectedObjects: () => ObjectInfo[]
   ramForm: { ramUserName: string; ramDisplayName: string; ramComments: string }
   setModal: (modal: 'details' | 'ram-users' | 'ram-user' | 'ram-keys' | null) => void
-  getError: () => string
+  runChange: (task: () => Promise<void>) => Promise<boolean | undefined>
   setError: (message: string) => void
 }): {
   ramUsers: Ref<RamUser[]>
   ramAccessKeys: Ref<RamAccessKey[]>
   activeRamUser: Ref<RamUser | null>
   createdAccessKey: Ref<RamAccessKey | null>
+  creatingAccessKey: Ref<boolean>
   objectDetails: Ref<ObjectDetails | null>
   permissionResults: Ref<PermissionProbeItem[]>
   permissionChecking: Ref<boolean>
@@ -44,6 +45,8 @@ export function useCloudOperations(options: {
   const ramUsers = ref<RamUser[]>([])
   const ramAccessKeys = ref<RamAccessKey[]>([])
   const activeRamUser = ref<RamUser | null>(null)
+  let keyRequest = 0
+  const creatingAccessKey = ref(false)
   const createdAccessKey = ref<RamAccessKey | null>(null)
   const objectDetails = ref<ObjectDetails | null>(null)
   const permissionResults = ref<PermissionProbeItem[]>([])
@@ -53,6 +56,8 @@ export function useCloudOperations(options: {
 
   function resetCloudOperations(): void {
     accountGeneration += 1
+    keyRequest += 1
+    creatingAccessKey.value = false
     ramUsers.value = []
     ramAccessKeys.value = []
     activeRamUser.value = null
@@ -94,7 +99,7 @@ export function useCloudOperations(options: {
 
   async function saveRamUser(): Promise<void> {
     const generation = accountGeneration
-    const done = await options.runCloudTask(() =>
+    const done = await options.runChange(() =>
       window.ossBrowser.ram.saveUser(
         options.ramForm.ramUserName,
         options.ramForm.ramDisplayName,
@@ -102,7 +107,7 @@ export function useCloudOperations(options: {
         activeRamUser.value?.userName
       )
     )
-    if (generation !== accountGeneration || (done === undefined && options.getError())) return
+    if (generation !== accountGeneration || !done) return
     await openRamUsers()
   }
 
@@ -122,17 +127,17 @@ export function useCloudOperations(options: {
 
   async function performRemoveRamUser(user: RamUser): Promise<void> {
     const generation = accountGeneration
-    const done = await options.runCloudTask(() => window.ossBrowser.ram.removeUser(user.userName))
-    if (generation !== accountGeneration || (done === undefined && options.getError())) return
+    const done = await options.runChange(() => window.ossBrowser.ram.removeUser(user.userName))
+    if (generation !== accountGeneration || !done) return
     await openRamUsers()
   }
 
   async function openRamKeys(user: RamUser): Promise<void> {
-    const generation = accountGeneration
+    const request = ++keyRequest
     const result = await options.runCloudTask(() =>
       window.ossBrowser.ram.listAccessKeys(user.userName)
     )
-    if (!result || generation !== accountGeneration) return
+    if (!result || request !== keyRequest) return
     activeRamUser.value = user
     ramAccessKeys.value = result
     createdAccessKey.value = null
@@ -140,28 +145,38 @@ export function useCloudOperations(options: {
   }
 
   async function createRamAccessKey(): Promise<void> {
-    if (!activeRamUser.value) return
+    if (!activeRamUser.value || creatingAccessKey.value) return
     const generation = accountGeneration
     const user = activeRamUser.value
-    const result = await options.runCloudTask(() =>
-      window.ossBrowser.ram.createAccessKey(user.userName)
-    )
-    if (
-      !result ||
-      generation !== accountGeneration ||
-      activeRamUser.value?.userName !== user.userName
-    )
-      return
-    createdAccessKey.value = result
-    const keys = await options.runCloudTask(() =>
-      window.ossBrowser.ram.listAccessKeys(user.userName)
-    )
-    if (keys && generation === accountGeneration && activeRamUser.value?.userName === user.userName)
-      ramAccessKeys.value = keys
+    creatingAccessKey.value = true
+    try {
+      const result = await options.runCloudTask(() =>
+        window.ossBrowser.ram.createAccessKey(user.userName)
+      )
+      if (
+        !result ||
+        generation !== accountGeneration ||
+        activeRamUser.value?.userName !== user.userName
+      )
+        return
+      createdAccessKey.value = result
+      const keys = await options.runCloudTask(() =>
+        window.ossBrowser.ram.listAccessKeys(user.userName)
+      )
+      if (
+        keys &&
+        generation === accountGeneration &&
+        activeRamUser.value?.userName === user.userName
+      )
+        ramAccessKeys.value = keys
+    } finally {
+      if (generation === accountGeneration) creatingAccessKey.value = false
+    }
   }
 
   function removeRamAccessKey(key: RamAccessKey): void {
-    if (!activeRamUser.value) return
+    const user = activeRamUser.value
+    if (!user) return
     const generation = accountGeneration
     options.requestConfirmation({
       title: t('删除 AccessKey'),
@@ -172,7 +187,7 @@ export function useCloudOperations(options: {
       destructive: true,
       action: async () => {
         if (generation !== accountGeneration) return
-        await performRemoveRamAccessKey(key)
+        if (activeRamUser.value === user) await performRemoveRamAccessKey(key)
       }
     })
   }
@@ -181,10 +196,10 @@ export function useCloudOperations(options: {
     if (!activeRamUser.value) return
     const generation = accountGeneration
     const user = activeRamUser.value
-    const done = await options.runCloudTask(() =>
+    const done = await options.runChange(() =>
       window.ossBrowser.ram.removeAccessKey(user.userName, key.accessKeyId)
     )
-    if (generation !== accountGeneration || (done === undefined && options.getError())) return
+    if (generation !== accountGeneration || !done) return
     await openRamKeys(user)
   }
 
@@ -208,6 +223,7 @@ export function useCloudOperations(options: {
     ramAccessKeys,
     activeRamUser,
     createdAccessKey,
+    creatingAccessKey,
     objectDetails,
     permissionResults,
     permissionChecking,

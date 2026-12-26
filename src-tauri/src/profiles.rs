@@ -47,6 +47,29 @@ pub fn summary(profile: &Value) -> Value {
     }
     v
 }
+pub(crate) fn list(reader: &credentials::ProfileReader, service: &str, entries: &[Value]) -> Reply {
+    let mut profiles = Vec::with_capacity(entries.len());
+    for entry in entries {
+        match reader.read(service, entry) {
+            Ok(Some(profile)) => profiles.push(summary(&profile)),
+            Err(e) if !cfg!(windows) => return Err(e),
+            Ok(None) | Err(_) => {
+                // Keep inaccessible records in place. The ID already contains
+                // the endpoint and public key ID, but no secret or token.
+                let (endpoint, access_key) =
+                    strv(&entry["id"]).rsplit_once('|').unwrap_or_default();
+                profiles.push(json!({
+                        "id":entry["id"], "label":entry["label"], "needsLogin":true,
+                        "endpoint":endpoint, "accessKeyId":access_key, "secure":true,
+                        "endpointMode":if endpoint=="oss-cn-hangzhou.aliyuncs.com" {"public"} else {"custom"},
+                        "remember":true, "hasCdnCredentials":false
+                    }));
+            }
+        }
+    }
+    Ok(Value::Array(profiles))
+}
+
 pub fn run(root: &Path, service: &str, ch: &str, args: &Value) -> Reply {
     let _guard = STORE.lock().unwrap();
     let path = root.join("profiles-v2.json");
@@ -68,29 +91,7 @@ pub fn run(root: &Path, service: &str, ch: &str, args: &Value) -> Reply {
         }
     }
     if ch == "profiles:list" {
-        let reader = credentials::ProfileReader::default();
-        let mut profiles = Vec::with_capacity(entries.len());
-        for entry in &entries {
-            match reader.read(service, entry) {
-                Ok(profile) => profiles.push(summary(&profile)),
-                #[cfg(windows)]
-                Err(_) => {
-                    // Keep inaccessible records in place. The ID already contains
-                    // the endpoint and public key ID, but no secret or token.
-                    let (endpoint, access_key) =
-                        strv(&entry["id"]).rsplit_once('|').unwrap_or_default();
-                    profiles.push(json!({
-                        "id":entry["id"], "label":entry["label"], "needsLogin":true,
-                        "endpoint":endpoint, "accessKeyId":access_key, "secure":true,
-                        "endpointMode":if endpoint=="oss-cn-hangzhou.aliyuncs.com" {"public"} else {"custom"},
-                        "remember":true, "hasCdnCredentials":false
-                    }));
-                }
-                #[cfg(not(windows))]
-                Err(e) => return Err(e),
-            }
-        }
-        return Ok(Value::Array(profiles));
+        return list(&credentials::ProfileReader::default(), service, &entries);
     }
     let id = required(if ch == "profiles:save" {
         &args[0]["id"]
@@ -105,7 +106,9 @@ pub fn run(root: &Path, service: &str, ch: &str, args: &Value) -> Reply {
             args[0].clone()
         } else {
             let stored = &entries[index.ok_or("未找到已保存账号")?];
-            let mut p = credentials::ProfileReader::default().read(service, stored)?;
+            let mut p = credentials::ProfileReader::default()
+                .read(service, stored)?
+                .ok_or("无法解密此账号，请重新输入登录信息。")?;
             match ch {
                 "profiles:connect" => return Ok(p),
                 "profiles:setSecure" => p["config"]["secure"] = args[1].clone(),

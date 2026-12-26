@@ -330,7 +330,7 @@ export interface OssBrowserApi {
     setHeaders: (bucket: string, name: string, headers: ObjectHeaderChanges) => Promise<void>
     signedUrl: (bucket: string, name: string, expires: number, process?: string) => Promise<string>
     signedUrls: (bucket: string, names: string[], expires: number) => Promise<string[]>
-    defaultDomain: (bucket: string) => Promise<string>
+    defaultBaseUrl: (bucket: string) => Promise<string>
     preparePreview: (bucket: string, name: string) => Promise<string>
     discardPreview: (url: string) => Promise<void>
     imageDimensions: (bucket: string, name: string) => Promise<ImageDimensions>
@@ -380,7 +380,6 @@ export interface OssBrowserApi {
     getVersion: () => Promise<string>
     getReleaseNotes: () => Promise<string>
     openExternal: (url: string) => Promise<void>
-    revealFile: (path: string) => Promise<void>
     writeClipboard: (text: string) => Promise<void>
   }
   window: {

@@ -78,15 +78,14 @@ pub fn seal_profile(service: &str, id: &str, config: &Value) -> Result<String, S
 pub struct ProfileReader(OnceCell<Result<Aes256Gcm, String>>);
 
 impl ProfileReader {
-    pub fn read(&self, service: &str, profile: &Value) -> crate::Reply {
+    pub fn read(&self, service: &str, profile: &Value) -> Result<Option<Value>, String> {
         let id = profile["id"].as_str().ok_or("无效账号")?;
         let label = profile["label"].as_str().ok_or("无效账号")?;
         let encoded = profile["encryptedConfig"].as_str().ok_or("无效密文")?;
-        let config = self
+        Ok(self
             .decrypt(service, id, encoded)?
             .filter(Value::is_object)
-            .ok_or("无法解密此账号，请重新输入登录信息。")?;
-        Ok(json!({"id":id,"label":label,"config":config}))
+            .map(|config| json!({"id":id,"label":label,"config":config})))
     }
 
     fn decrypt(&self, service: &str, id: &str, encoded: &str) -> Result<Option<Value>, String> {
@@ -127,7 +126,34 @@ mod tests {
         let encrypted = seal(&cipher, "account", &config).unwrap();
         let reader = ProfileReader(OnceCell::from(Ok(cipher)));
         let row = json!({"id":"account","label":"test","encryptedConfig":encrypted});
-        assert_eq!(reader.read("test", &row).unwrap()["config"], config);
+        assert_eq!(
+            reader.read("test", &row).unwrap().unwrap()["config"],
+            config
+        );
+    }
+
+    #[test]
+    fn unreadable_records_are_isolated_without_hiding_keyring_errors() {
+        let cipher = Aes256Gcm::new_from_slice(&[9; 32]).unwrap();
+        let config = json!({"accessKeyId":"good","accessKeySecret":"fixture"});
+        let encrypted = seal(&cipher, "endpoint|good", &config).unwrap();
+        let reader = ProfileReader(OnceCell::from(Ok(cipher)));
+        let rows = [
+            json!({"id":"endpoint|bad","label":"locked","encryptedConfig":"invalid"}),
+            json!({"id":"endpoint|good","label":"working","encryptedConfig":encrypted}),
+        ];
+        let profiles = crate::profiles::list(&reader, "test", &rows).unwrap();
+        assert_eq!(profiles[0]["needsLogin"], true);
+        assert_eq!(profiles[1]["accessKeyId"], "good");
+        assert!(!profiles.to_string().contains("fixture"));
+        #[cfg(not(windows))]
+        {
+            let locked = ProfileReader(OnceCell::from(Err(UNAVAILABLE.into())));
+            assert_eq!(
+                crate::profiles::list(&locked, "test", &rows).unwrap_err(),
+                UNAVAILABLE
+            );
+        }
     }
 
     #[test]

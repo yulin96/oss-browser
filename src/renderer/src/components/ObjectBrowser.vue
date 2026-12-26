@@ -21,7 +21,7 @@ import AppButton from './AppButton.vue'
 const props = defineProps<{ controller: AppController }>()
 const {
   getObjectVisual,
-  modal,
+  openModal,
   dragActive,
   settings,
   fileBrowser,
@@ -29,7 +29,7 @@ const {
   objects,
   hasMoreObjects,
   selectedNames,
-  searchText,
+  searchKeyword,
   searchingObjects,
   viewMode,
   groupMode,
@@ -65,6 +65,13 @@ interface SelectableGroup extends ObjectGroup {
   partial: boolean
 }
 
+const showEmpty = computed(
+  () =>
+    !fileBrowser.loading.value &&
+    !fileBrowser.error.value &&
+    !fileBrowser.searchError.value &&
+    !filteredObjects.value.length
+)
 const selectionSurface = ref<HTMLElement | null>(null)
 const { marqueeStyle, startMarquee, suppressMarqueeClick, cancelMarquee } = useMarqueeSelection(
   selectionSurface,
@@ -123,11 +130,9 @@ const selectableGroups = computed<SelectableGroup[]>(() =>
   objectGroups.value.map((group) => {
     const loaded = group.items.length
     const selected = group.items.filter((item) => selectedNames.value.has(item.name)).length
-    const total = searchText.value.trim()
-      ? undefined
-      : fileBrowser.objectGroupCounts.value?.[group.key]
+    const total = searchKeyword.value ? undefined : fileBrowser.objectGroupCounts.value?.[group.key]
     const partial =
-      !searchText.value.trim() &&
+      !searchKeyword.value &&
       (total === undefined ? hasMoreObjects.value || !!fileBrowser.error.value : total > loaded)
     const countLabel =
       total !== undefined && total > loaded
@@ -363,20 +368,20 @@ function fileNameParts(item: ObjectInfo): {
           </div>
         </div>
       </template>
-      <div v-if="searchText && searchingObjects && !filteredObjects.length" class="file-loading">
+      <div v-if="searchKeyword && searchingObjects && !filteredObjects.length" class="file-loading">
         <LoaderCircle :size="30" />
         <span>{{ t('正在搜索当前目录全部对象') }}</span>
       </div>
-      <div v-else-if="!filteredObjects.length && !fileBrowser.loading.value" class="empty-state">
+      <div v-else-if="showEmpty" class="empty-state">
         <div class="empty-icon"><Folder :size="42" /></div>
-        <strong>{{ searchText ? t('未找到匹配对象') : t('当前目录为空') }}</strong>
-        <span>{{ searchText ? t('请尝试其他关键词') : t('上传文件或新建文件夹开始使用') }}</span>
-        <div v-if="!searchText" class="mt-4 flex justify-center gap-3">
+        <strong>{{ searchKeyword ? t('未找到匹配对象') : t('当前目录为空') }}</strong>
+        <span>{{ searchKeyword ? t('请尝试其他关键词') : t('上传文件或新建文件夹开始使用') }}</span>
+        <div v-if="!searchKeyword" class="mt-4 flex justify-center gap-3">
           <AppButton
             :label="t('新建文件夹')"
             :icon="FolderPlus"
             tone="default"
-            @click="modal = 'create-folder'"
+            @click="openModal('create-folder')"
           />
           <AppButton
             :label="t('上传文件')"
@@ -387,7 +392,7 @@ function fileNameParts(item: ObjectInfo): {
         </div>
       </div>
       <div
-        v-if="hasMoreObjects && !searchText"
+        v-if="hasMoreObjects && !searchKeyword"
         class="load-more"
         role="button"
         tabindex="0"
@@ -531,20 +536,20 @@ function fileNameParts(item: ObjectInfo): {
           </div>
         </section>
       </div>
-      <div v-else-if="searchText && searchingObjects" class="file-loading">
+      <div v-else-if="searchKeyword && searchingObjects" class="file-loading">
         <LoaderCircle :size="30" />
         <span>{{ t('正在搜索当前目录全部对象') }}</span>
       </div>
-      <div v-else-if="!fileBrowser.loading.value" class="empty-state">
+      <div v-else-if="showEmpty" class="empty-state">
         <div class="empty-icon"><Folder :size="42" /></div>
-        <strong>{{ searchText ? t('未找到匹配对象') : t('当前目录为空') }}</strong>
-        <span>{{ searchText ? t('请尝试其他关键词') : t('上传文件或新建文件夹开始使用') }}</span>
-        <div v-if="!searchText" class="mt-4 flex justify-center gap-3">
+        <strong>{{ searchKeyword ? t('未找到匹配对象') : t('当前目录为空') }}</strong>
+        <span>{{ searchKeyword ? t('请尝试其他关键词') : t('上传文件或新建文件夹开始使用') }}</span>
+        <div v-if="!searchKeyword" class="mt-4 flex justify-center gap-3">
           <AppButton
             :label="t('新建文件夹')"
             :icon="FolderPlus"
             tone="default"
-            @click="modal = 'create-folder'"
+            @click="openModal('create-folder')"
           />
           <AppButton
             :label="t('上传文件')"
@@ -555,7 +560,7 @@ function fileNameParts(item: ObjectInfo): {
         </div>
       </div>
       <div
-        v-if="hasMoreObjects && !searchText"
+        v-if="hasMoreObjects && !searchKeyword"
         class="load-more"
         role="button"
         tabindex="0"

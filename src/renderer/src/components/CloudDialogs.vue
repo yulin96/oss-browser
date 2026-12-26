@@ -11,6 +11,7 @@ const {
   ramAccessKeys,
   activeRamUser,
   createdAccessKey,
+  creatingAccessKey,
   ramForm,
   openRamUsers,
   editRamUser,
@@ -66,6 +67,7 @@ const {
             :label="t('保存')"
             tone="primary"
             :disabled="!ramForm.ramUserName"
+            aria-keyshortcuts="Enter"
             @click="saveRamUser"
         /></template>
       </ModalShell>
@@ -79,7 +81,12 @@ const {
         @close="modal = null"
       >
         <div class="modal-toolbar">
-          <AppButton :label="t('新建 AccessKey')" tone="primary" @click="createRamAccessKey" />
+          <AppButton
+            :label="t('新建 AccessKey')"
+            tone="primary"
+            :disabled="creatingAccessKey"
+            @click="createRamAccessKey"
+          />
         </div>
         <div v-if="createdAccessKey" class="new-access-key">
           <strong>{{ t('请立即保存，Secret 仅显示一次') }}</strong>

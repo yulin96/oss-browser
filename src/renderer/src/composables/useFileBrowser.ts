@@ -59,6 +59,7 @@ export function useFileBrowser(options: {
   hasMoreObjects: Ref<boolean>
   selectedNames: Ref<Set<string>>
   searchText: Ref<string>
+  searchKeyword: ComputedRef<string>
   searchingObjects: Ref<boolean>
   searchScannedCount: Ref<number>
   searchError: Ref<string>
@@ -163,8 +164,9 @@ export function useFileBrowser(options: {
   let bucketGeneration = 0
   let bucketStorageStatGeneration = 0
 
+  const searchKeyword = computed(() => searchText.value.trim().toLowerCase())
   const displayedObjects = computed(() =>
-    searchText.value.trim() ? searchObjects.value : objects.value
+    searchKeyword.value ? searchObjects.value : objects.value
   )
   const selectedObjects = computed(() =>
     displayedObjects.value.filter((item) => selectedNames.value.has(item.name))
@@ -618,7 +620,7 @@ export function useFileBrowser(options: {
 
   function queueObjectSearch(delay = 350): void {
     const generation = resetObjectSearchState()
-    const keyword = searchText.value.trim().toLocaleLowerCase()
+    const keyword = searchKeyword.value
     const bucketName = currentBucket.value?.name
     const requestedPrefix = prefix.value
     if (!keyword || !bucketName) return
@@ -629,7 +631,7 @@ export function useFileBrowser(options: {
     }, delay)
   }
 
-  watch(searchText, () => queueObjectSearch())
+  watch(searchKeyword, () => queueObjectSearch())
 
   async function loadObjects(append = false): Promise<void> {
     if (!currentBucket.value || (append && (loading.value || !nextMarker.value))) return
@@ -689,7 +691,7 @@ export function useFileBrowser(options: {
     hasMoreObjects.value = Boolean(following)
     if (!append) {
       startCountingObjects(bucketName, requestedPrefix, result.objects, following)
-      if (searchText.value.trim()) queueObjectSearch(0)
+      if (searchKeyword.value) queueObjectSearch(0)
     }
   }
 
@@ -808,6 +810,7 @@ export function useFileBrowser(options: {
     hasMoreObjects,
     selectedNames,
     searchText,
+    searchKeyword,
     searchingObjects,
     searchScannedCount,
     searchError,

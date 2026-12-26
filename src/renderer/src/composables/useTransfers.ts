@@ -1,4 +1,4 @@
-import { computed, reactive, ref, type ComputedRef, type Ref } from 'vue'
+import { computed, shallowReactive, ref, type ComputedRef, type Ref } from 'vue'
 
 import type { TransferItem } from '../../../shared/types'
 import type { ConfirmationRequest } from './useConfirmation'
@@ -16,7 +16,7 @@ export function useTransfers(
   requestConfirmation: (request: ConfirmationRequest) => void,
   acceptTransfer: () => boolean = () => true
 ): {
-  transfers: Ref<TransferItem[]>
+  transfers: ComputedRef<TransferItem[]>
   showTransfers: Ref<boolean>
   activeTransferTab: Ref<TransferItem['direction']>
   transferSummaries: ComputedRef<Record<TransferItem['direction'], TransferSummary>>
@@ -39,8 +39,11 @@ export function useTransfers(
   cancelTransfer: (id: string) => Promise<void>
   confirmRestartUpload: (transfer: TransferItem) => void
 } {
-  const transfers = ref<TransferItem[]>([])
-  const batches = reactive(
+  // Each event replaces the complete row. Materialize newest-first order only on read.
+  const records = shallowReactive(new Map<string, TransferItem>())
+  const transfers = computed(() => Array.from(records.values()).reverse())
+  let accountGeneration = 0
+  const batches = shallowReactive(
     new Map<
       string,
       {
@@ -99,9 +102,7 @@ export function useTransfers(
       if (!acceptTransfer()) return
       if (ignoredBatchIds.has(item.batchId)) return
       const isNewBatch = !batches.has(item.batchId)
-      const index = transfers.value.findIndex((transfer) => transfer.id === item.id)
-      if (index === -1) transfers.value.unshift(item)
-      else transfers.value[index] = item
+      records.set(item.id, item)
       if (item.batchId && Number.isFinite(item.batchDone) && Number.isFinite(item.batchTotal)) {
         const batch = batches.get(item.batchId)
         batches.set(item.batchId, {
@@ -118,11 +119,13 @@ export function useTransfers(
           batchTotal: item.batchTotal
         })
       }
-      if (transfers.value.length > MAX_TRANSFER_RECORDS) {
-        const removableIndex = transfers.value.findLastIndex(
-          (transfer) => transfer.status === 'done' || transfer.status === 'cancelled'
-        )
-        if (removableIndex !== -1) transfers.value.splice(removableIndex, 1)
+      if (records.size > MAX_TRANSFER_RECORDS) {
+        for (const row of records.values()) {
+          if (row.status === 'done' || row.status === 'cancelled') {
+            records.delete(row.id)
+            break
+          }
+        }
       }
       if (isNewBatch) {
         activeTransferTab.value = item.direction
@@ -138,20 +141,21 @@ export function useTransfers(
 
   function resetTransfers(): void {
     for (const batchId of batches.keys()) ignoredBatchIds.add(batchId)
-    transfers.value = []
+    accountGeneration += 1
+    records.clear()
     batches.clear()
     showTransfers.value = false
     activeTransferTab.value = 'upload'
   }
 
   function clearCompletedTransferRecords(): void {
-    transfers.value = transfers.value.filter((transfer) => {
-      return transfer.direction !== activeTransferTab.value || transfer.status !== 'done'
-    })
+    for (const row of records.values()) {
+      if (row.direction === activeTransferTab.value && row.status === 'done') records.delete(row.id)
+    }
     for (const [batchId, batch] of batches) {
       if (batch.direction !== activeTransferTab.value) continue
-      batch.removedDone = batch.rawDone
       if (batch.rawDone >= batch.rawTotal) batches.delete(batchId)
+      else batches.set(batchId, { ...batch, removedDone: batch.rawDone })
     }
   }
 
@@ -185,13 +189,19 @@ export function useTransfers(
   }
 
   async function deleteAllTransfers(direction: TransferItem['direction']): Promise<void> {
-    for (const [batchId, batch] of batches) {
-      if (batch.direction === direction) ignoredBatchIds.add(batchId)
+    const generation = accountGeneration
+    const ids = new Set<string>()
+    for (const [id, batch] of batches) {
+      if (batch.direction === direction) ids.add(id)
     }
     await window.ossBrowser.transfers.cancelAll(direction)
-    transfers.value = transfers.value.filter((transfer) => transfer.direction !== direction)
-    for (const [batchId, batch] of batches) {
-      if (batch.direction === direction) batches.delete(batchId)
+    if (generation !== accountGeneration) return
+    for (const id of ids) {
+      ignoredBatchIds.add(id)
+      batches.delete(id)
+    }
+    for (const row of records.values()) {
+      if (ids.has(row.batchId)) records.delete(row.id)
     }
   }
 

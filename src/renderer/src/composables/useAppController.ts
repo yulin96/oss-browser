@@ -27,6 +27,7 @@ import type {
   AuthConfig,
   BucketInfo,
   CacheRefreshQuota,
+  CacheRefreshRequest,
   CacheRefreshTask,
   CacheRefreshType,
   CdnCredentials,
@@ -69,7 +70,6 @@ export type ModalName =
   | 'ram-user'
   | 'ram-keys'
   | 'favorites'
-  | 'profiles'
   | 'cdn-credentials'
   | 'cache'
   | 'settings'
@@ -152,15 +152,19 @@ export function useAppController() {
   const shareMaxExpiry = ref(604800)
   const sharePreparing = ref(false)
   const shareGenerating = ref(false)
-  const shareTarget = shallowRef<{ bucket: string; names: string[] }>()
+  const shareTarget = shallowRef<{ bucket: string; names: string[]; baseUrl?: URL }>()
   const shareCount = computed(() => shareTarget.value?.names.length || 0)
   const shareCopied = ref(false)
   const savedProfiles = ref<SavedProfileSummary[]>([])
+  const selectedLoginProfile = computed(() =>
+    savedProfiles.value.find((item) => item.id === selectedLoginProfileId.value)
+  )
   const copyBuffer = shallowRef<CopyBuffer | null>(null)
   const domainOptions = ref<string[]>([])
   const selectedDomain = ref('')
   const cdnDomains = ref<CdnDomainInfo[]>([])
   const selectedCdnDomain = ref('')
+  let cacheGeneration = 0
   const cachePanel = ref<'refresh' | 'history'>('refresh')
   const cacheRefreshTasks = ref<CacheRefreshTask[]>([])
   const cacheTasksLoading = ref(false)
@@ -375,6 +379,7 @@ export function useAppController() {
     hasMoreObjects,
     selectedNames,
     searchText,
+    searchKeyword,
     searchingObjects,
     searchScannedCount,
     searchError,
@@ -428,7 +433,6 @@ export function useAppController() {
 
   const {
     multipartUploads,
-    multipartBucket,
     bucketActionTarget,
     resetBucketOperations,
     openBucketAcl,
@@ -455,8 +459,7 @@ export function useAppController() {
     closeBucketMenu: () => {
       bucketMenu.visible = false
     },
-    invalidateAddressAccess: invalidateBucketAddressAccess,
-    getError: () => errorMessage.value
+    runChange: operationTask.runChange
   })
 
   const {
@@ -464,6 +467,7 @@ export function useAppController() {
     ramAccessKeys,
     activeRamUser,
     createdAccessKey,
+    creatingAccessKey,
     objectDetails,
     permissionResults,
     permissionChecking,
@@ -486,7 +490,7 @@ export function useAppController() {
     setModal: (name) => {
       modal.value = name
     },
-    getError: () => errorMessage.value,
+    runChange: cloudTask.runChange,
     setError: (message) => {
       errorMessage.value = message
     }
@@ -605,19 +609,29 @@ export function useAppController() {
   )
   const previewType = computed(() => resolveObjectPreview(shareTarget.value?.names[0] || '').kind)
 
-  watch(modal, (next, previous) => {
-    if (previous === 'preview' && next !== 'preview') releaseObjectPreview()
-    if (previous === 'share' && next !== 'share') shareTarget.value = undefined
-  })
+  const objectChangePending = ref(false)
+  let modalRevision = 0
+  watch(
+    modal,
+    (next, previous) => {
+      modalRevision++
+      objectChangePending.value = false
+      if (previous === 'preview' && next !== 'preview') releaseObjectPreview()
+      if (previous === 'share' && next !== 'share') {
+        shareTarget.value = undefined
+        previewUrl.value = ''
+      }
+      if (previous === 'cdn-credentials') clearCdnCredentialForm()
+      if (previous === 'ram-keys') createdAccessKey.value = null
+    },
+    { flush: 'sync' }
+  )
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined
   let shareCopyTimer: ReturnType<typeof setTimeout> | undefined
   let previewSavedTimer: ReturnType<typeof setTimeout> | undefined
   let previewGeneration = 0
   let removeDropListener: (() => void) | undefined
-  const addressAccessCache = new Map<string, Promise<boolean>>()
-  let domainOptionsBucket = ''
-  let domainOptionsPromise: Promise<void> | undefined
   let previewTextTarget: { bucket: string; item: ObjectInfo; etag: string } | undefined
 
   onMounted(async () => {
@@ -634,7 +648,7 @@ export function useAppController() {
       )
         return resetDragState()
       dragActive.value = active
-      if (paths?.length) void uploadPaths(paths)
+      if (paths?.length) void uploadPaths(paths, currentBucket.value.name, prefix.value)
     })
     initializeTransfers()
     try {
@@ -713,6 +727,7 @@ export function useAppController() {
     errorMessage.value = ''
     toastMessage.value = ''
     resetTransfers()
+    showProfilesModal.value = false
     showUploadActions.value = false
     contextMenu.visible = false
     emptyContextMenu.visible = false
@@ -728,10 +743,8 @@ export function useAppController() {
     resetBucketOperations()
     copyBuffer.value = null
     domainOptions.value = []
-    domainOptionsBucket = ''
-    domainOptionsPromise = undefined
-    addressAccessCache.clear()
     selectedDomain.value = ''
+    cacheGeneration += 1
     cdnDomains.value = []
     selectedCdnDomain.value = ''
     cachePanel.value = 'refresh'
@@ -790,7 +803,6 @@ export function useAppController() {
   function openContextMenu(event: MouseEvent, item: ObjectInfo): void {
     event.preventDefault()
     if (!selectedNames.value.has(item.name)) selectedNames.value = new Set([item.name])
-    if (!item.isDirectory && selectedNames.value.size === 1) void prefetchAddressData(item)
     showUploadActions.value = false
     contextMenu.x = event.clientX
     contextMenu.y = event.clientY
@@ -850,6 +862,7 @@ export function useAppController() {
 
   async function login(): Promise<void> {
     if (auth.endpointMode === 'public') auth.endpoint = 'oss-cn-hangzhou.aliyuncs.com'
+    if (!auth.accessKeyId.startsWith('STS.')) auth.stsToken = ''
     const config = authSnapshot()
     if (config.endpointMode === 'public') delete config.region
     resetAccountRuntimeState()
@@ -857,7 +870,7 @@ export function useAppController() {
     const result = await authTask.run(() => window.ossBrowser.auth.connect(config))
     if (!result || generation !== accountGeneration) return
     shareMaxExpiry.value = config.stsToken ? 43200 : 604800
-    Object.assign(auth, config, { accessKeySecret: '', stsToken: '' })
+    Object.assign(auth, config, { accessKeySecret: '', stsToken: '', cdnCredentials: undefined })
     buckets.value = result
     loggedIn.value = true
     loadAccountPreferences()
@@ -868,10 +881,7 @@ export function useAppController() {
         label: config.alias?.trim() || config.accessKeyId,
         config
       }
-      const saved = await settingsTask.run(async () => {
-        await window.ossBrowser.profiles.save(profile)
-        return true
-      })
+      const saved = await settingsTask.runChange(() => window.ossBrowser.profiles.save(profile))
       if (generation !== accountGeneration) return
       if (saved) {
         saveSession()
@@ -987,7 +997,7 @@ export function useAppController() {
   }
 
   async function loginFromForm(): Promise<void> {
-    const profile = savedProfiles.value.find((item) => item.id === selectedLoginProfileId.value)
+    const profile = selectedLoginProfile.value
     if (profile) {
       await useProfile(profile)
       return
@@ -1014,22 +1024,10 @@ export function useAppController() {
     })
   }
 
-  let isOpeningItem = false
-
   async function openItem(item: ObjectInfo): Promise<void> {
-    if (isOpeningItem) return
-    isOpeningItem = true
-
-    try {
-      if (item.isDirectory) {
-        await enterDirectory(item)
-      } else {
-        selectedNames.value = new Set([item.name])
-        await openPreview()
-      }
-    } finally {
-      isOpeningItem = false
-    }
+    if (item.isDirectory) return enterDirectory(item)
+    selectedNames.value = new Set([item.name])
+    await openPreview()
   }
 
   function openModal(name: ModalName): void {
@@ -1096,7 +1094,7 @@ export function useAppController() {
   }
 
   async function prepareAddressModal(): Promise<void> {
-    const target = {
+    const target: NonNullable<typeof shareTarget.value> = {
       bucket: currentBucket.value!.name,
       names: selectedObjects.value.filter((item) => !item.isDirectory).map((item) => item.name)
     }
@@ -1110,12 +1108,23 @@ export function useAppController() {
     sharePreparing.value = true
     errorMessage.value = ''
     try {
-      await loadDomainOptions()
-      if (modal.value !== 'share' || shareTarget.value !== target || target.names.length > 1) return
-      const needsExpiry = await getAddressNeedsExpiry(target.bucket, target.names[0])
+      domainOptions.value = []
+      selectedDomain.value = ''
+      const [base, domains, isPublic] = await Promise.all([
+        window.ossBrowser.objects.defaultBaseUrl(target.bucket),
+        window.ossBrowser.objects.domains(target.bucket).catch(() => []),
+        target.names.length === 1 &&
+          window.ossBrowser.objects.isPublic(target.bucket, target.names[0])
+      ])
       if (modal.value !== 'share' || shareTarget.value !== target) return
-      shareNeedsExpiry.value = needsExpiry
-      if (!needsExpiry) await createShareLink()
+      target.baseUrl = new URL(base)
+      const defaultDomain = target.baseUrl.host
+      domainOptions.value = [...new Set([defaultDomain, ...domains])]
+      const remembered = localStorage.getItem(`oss-browser-domain:${profileId()}:${target.bucket}`)
+      selectedDomain.value =
+        remembered && domainOptions.value.includes(remembered) ? remembered : defaultDomain
+      shareNeedsExpiry.value = !isPublic
+      if (isPublic) await createShareLink()
     } catch (reason) {
       if (modal.value === 'share' && shareTarget.value === target)
         errorMessage.value = reason instanceof Error ? reason.message : String(reason)
@@ -1124,75 +1133,8 @@ export function useAppController() {
     }
   }
 
-  function addressAccessKey(bucket: string, name: string): string {
-    return `${bucket}\0${name}`
-  }
-
-  function getAddressNeedsExpiry(bucket: string, name: string): Promise<boolean> {
-    const key = addressAccessKey(bucket, name)
-    const cached = addressAccessCache.get(key)
-    if (cached) return cached
-
-    const request = window.ossBrowser.objects
-      .isPublic(bucket, name)
-      .then((isPublic) => !isPublic)
-      .catch((error) => {
-        addressAccessCache.delete(key)
-        throw error
-      })
-    addressAccessCache.set(key, request)
-    return request
-  }
-
-  function invalidateBucketAddressAccess(bucket: string): void {
-    const prefix = `${bucket}\0`
-    for (const key of addressAccessCache.keys()) {
-      if (key.startsWith(prefix)) addressAccessCache.delete(key)
-    }
-  }
-
-  async function prefetchAddressData(item: ObjectInfo): Promise<void> {
-    if (!currentBucket.value) return
-    const bucket = currentBucket.value.name
-    try {
-      await Promise.all([loadDomainOptions(), getAddressNeedsExpiry(bucket, item.name)])
-    } catch (error) {
-      console.error('[share] Failed to prefetch address data', {
-        bucket,
-        object: item.name,
-        reason: error instanceof Error ? error.message : String(error)
-      })
-    }
-  }
-
-  function loadDomainOptions(): Promise<void> {
-    if (!currentBucket.value) return Promise.resolve()
-    const bucket = currentBucket.value
-    const generation = accountGeneration
-    if (domainOptionsBucket === bucket.name && domainOptions.value.length) return Promise.resolve()
-    if (domainOptionsBucket === bucket.name && domainOptionsPromise) return domainOptionsPromise
-
-    domainOptionsBucket = bucket.name
-    domainOptions.value = []
-    selectedDomain.value = ''
-    const request = (async (): Promise<void> => {
-      const [defaultDomain, domains] = await Promise.all([
-        window.ossBrowser.objects.defaultDomain(bucket.name),
-        window.ossBrowser.objects.domains(bucket.name).catch(() => [])
-      ])
-      if (generation !== accountGeneration || domainOptionsBucket !== bucket.name) return
-      domainOptions.value = [defaultDomain, ...(domains || [])].filter(
-        (item, index, values) => values.indexOf(item) === index
-      )
-      const remembered = localStorage.getItem(`oss-browser-domain:${profileId()}:${bucket.name}`)
-      selectedDomain.value =
-        remembered && domainOptions.value.includes(remembered) ? remembered : defaultDomain
-    })()
-    const promise = request.finally(() => {
-      if (domainOptionsPromise === promise) domainOptionsPromise = undefined
-    })
-    domainOptionsPromise = promise
-    return promise
+  function encodeObjectPath(name: string): string {
+    return name.split('/').map(encodeURIComponent).join('/')
   }
 
   function prepareCacheRefresh(item?: ObjectInfo): void {
@@ -1200,10 +1142,10 @@ export function useAppController() {
     const base = domain ? `https://${domain}` : ''
     if (item) {
       cacheForm.objectType = item.isDirectory ? 'Directory' : 'File'
-      cacheForm.objectPath = `${base}/${item.name}`
+      cacheForm.objectPath = `${base}/${encodeObjectPath(item.name)}`
     } else {
       cacheForm.objectType = 'Directory'
-      cacheForm.objectPath = currentBucket.value ? `${base}/${prefix.value}` : ''
+      cacheForm.objectPath = currentBucket.value ? `${base}/${encodeObjectPath(prefix.value)}` : ''
     }
   }
 
@@ -1239,6 +1181,9 @@ export function useAppController() {
         : cdnDomains.value[0].domainName)
     cacheForm.domainName = selectedCdnDomain.value
     prepareCacheRefresh(item)
+    cacheGeneration += 1
+    cacheTasksLoading.value = false
+    cacheQuotaLoading.value = false
     cachePanel.value = 'refresh'
     cacheRefreshTasks.value = []
     cacheRefreshQuota.value = null
@@ -1272,31 +1217,34 @@ export function useAppController() {
 
   async function loadCacheRefreshTasks(taskId?: string): Promise<void> {
     if (!selectedCdnDomain.value || cacheTasksLoading.value) return
+    const generation = cacheGeneration
     const domainName = selectedCdnDomain.value
     cacheTasksLoading.value = true
     try {
       const tasks = await cloudTask.run(() => window.ossBrowser.cache.tasks(domainName, taskId))
-      if (selectedCdnDomain.value !== domainName) return
+      if (generation !== cacheGeneration || selectedCdnDomain.value !== domainName) return
       if (tasks && (!taskId || tasks.length)) cacheRefreshTasks.value = tasks
     } finally {
-      cacheTasksLoading.value = false
+      if (generation === cacheGeneration) cacheTasksLoading.value = false
     }
   }
 
   async function loadCacheRefreshQuota(): Promise<void> {
     if (!selectedCdnDomain.value || cacheQuotaLoading.value) return
+    const generation = cacheGeneration
     const domainName = selectedCdnDomain.value
     cacheQuotaLoading.value = true
     cacheQuotaError.value = ''
     try {
       const quota = await window.ossBrowser.cache.quota(domainName)
-      if (selectedCdnDomain.value === domainName) cacheRefreshQuota.value = quota
+      if (generation === cacheGeneration && selectedCdnDomain.value === domainName)
+        cacheRefreshQuota.value = quota
     } catch (reason) {
-      if (selectedCdnDomain.value !== domainName) return
+      if (generation !== cacheGeneration || selectedCdnDomain.value !== domainName) return
       cacheRefreshQuota.value = null
       cacheQuotaError.value = reason instanceof Error ? reason.message : String(reason)
     } finally {
-      cacheQuotaLoading.value = false
+      if (generation === cacheGeneration) cacheQuotaLoading.value = false
     }
   }
 
@@ -1306,7 +1254,13 @@ export function useAppController() {
   }
 
   async function handleCacheDomainChange(): Promise<void> {
+    const previous = cacheForm.domainName
     updateCacheDomain()
+    if (previous === selectedCdnDomain.value) return
+    cacheGeneration += 1
+    cacheRefreshTasks.value = []
+    cacheTasksLoading.value = false
+    cacheQuotaLoading.value = false
     cacheRefreshQuota.value = null
     await Promise.all([
       loadCacheRefreshQuota(),
@@ -1314,12 +1268,15 @@ export function useAppController() {
     ])
   }
 
-  async function submitCacheRefresh(): Promise<void> {
-    const request = { ...cacheForm, domainName: selectedCdnDomain.value }
+  async function submitCacheRefresh(
+    request: CacheRefreshRequest,
+    generation: number
+  ): Promise<void> {
+    if (generation !== cacheGeneration || selectedCdnDomain.value !== request.domainName) return
     const taskId = await cloudTask.run(() => window.ossBrowser.cache.refresh(request))
     if (!taskId) return
     showToast(t('缓存刷新任务已提交：{id}', { id: taskId }))
-    if (selectedCdnDomain.value !== request.domainName) return
+    if (generation !== cacheGeneration || selectedCdnDomain.value !== request.domainName) return
     cachePanel.value = 'history'
     cacheRefreshTasks.value = [
       {
@@ -1337,12 +1294,14 @@ export function useAppController() {
   }
 
   function confirmCacheRefresh(): void {
+    const generation = cacheGeneration
+    const request = { ...cacheForm, domainName: selectedCdnDomain.value }
     requestConfirmation({
       title: t('确认刷新 CDN 缓存'),
       description: t('刷新会清除 CDN 节点缓存并产生回源流量，请确认地址和类型无误。'),
       confirmLabel: t('确认刷新'),
       destructive: true,
-      action: submitCacheRefresh
+      action: () => submitCacheRefresh(request, generation)
     })
   }
 
@@ -1352,10 +1311,9 @@ export function useAppController() {
     const name = objectForm.name.trim()
     if (!bucket || !name || createFolderTask.pending.value) return
     const path = `${parent}${name.endsWith('/') ? name : `${name}/`}`
-    const done = await createFolderTask.run(async () => {
-      await window.ossBrowser.objects.createFolder(bucket.name, path)
-      return true
-    })
+    const done = await createFolderTask.runChange(() =>
+      window.ossBrowser.objects.createFolder(bucket.name, path)
+    )
     if (
       !done ||
       modal.value !== 'create-folder' ||
@@ -1370,6 +1328,7 @@ export function useAppController() {
   function removeSelected(): void {
     if (!currentBucket.value || !selectedObjects.value.length) return
     const bucket = currentBucket.value.name
+    const parent = prefix.value
     const names = selectedObjects.value.map((item) => item.name)
     const generation = accountGeneration
     requestConfirmation({
@@ -1384,30 +1343,48 @@ export function useAppController() {
       destructive: true,
       action: async () => {
         if (generation !== accountGeneration) return
-        const removed = await run(async () => {
-          await window.ossBrowser.objects.remove(bucket, names)
-          return true
-        })
-        if (removed && currentBucket.value?.name === bucket) await loadObjects()
+        const removed = await operationTask.runChange(() =>
+          window.ossBrowser.objects.remove(bucket, names)
+        )
+        if (removed && currentBucket.value?.name === bucket && prefix.value === parent)
+          await loadObjects()
       }
     })
+  }
+
+  async function submitObjectChange(change: () => Promise<void>, refresh = true): Promise<void> {
+    if (objectChangePending.value) return
+    const revision = modalRevision
+    const dialog = modal.value
+    const bucket = currentBucket.value?.name
+    const parent = prefix.value
+    objectChangePending.value = true
+    const done = await operationTask.runChange(change)
+    if (modalRevision !== revision) return
+    objectChangePending.value = false
+    if (
+      !done ||
+      modal.value !== dialog ||
+      currentBucket.value?.name !== bucket ||
+      prefix.value !== parent
+    )
+      return
+    modal.value = null
+    if (refresh) await loadObjects()
   }
 
   async function renameSelected(): Promise<void> {
     if (!currentBucket.value || selectedObjects.value.length !== 1) return
     const source = selectedObjects.value[0]
     const target = `${prefix.value}${objectForm.target}${source.isDirectory ? '/' : ''}`
-    const done = await run(() =>
+    await submitObjectChange(() =>
       window.ossBrowser.objects.move(currentBucket.value!.name, source.name, target)
     )
-    if (done === undefined && errorMessage.value) return
-    modal.value = null
-    await loadObjects()
   }
 
   async function transferSelected(move: boolean): Promise<void> {
     if (!currentBucket.value || !selectedObjects.value.length) return
-    const done = await run(() =>
+    await submitObjectChange(() =>
       window.ossBrowser.objects.transfer(
         currentBucket.value!.name,
         JSON.parse(JSON.stringify(selectedObjects.value)),
@@ -1415,9 +1392,6 @@ export function useAppController() {
         move
       )
     )
-    if (done === undefined && errorMessage.value) return
-    modal.value = null
-    await loadObjects()
   }
 
   function copySelected(): void {
@@ -1446,65 +1420,61 @@ export function useAppController() {
       return
     }
     const source = copyBuffer.value
-    const done = await run(() =>
+    const bucket = currentBucket.value.name
+    const parent = prefix.value
+    const done = await operationTask.runChange(() =>
       window.ossBrowser.objects.transfer(
         source.bucket,
         source.items,
-        `oss://${currentBucket.value!.name}/${prefix.value}`,
+        `oss://${bucket}/${parent}`,
         false
       )
     )
-    if (done === undefined && errorMessage.value) return
-    copyBuffer.value = null
-    await loadObjects()
+    if (!done) return
+    if (copyBuffer.value === source) copyBuffer.value = null
+    if (currentBucket.value?.name === bucket && prefix.value === parent) await loadObjects()
   }
 
   async function pasteWithNewName(): Promise<void> {
     if (!currentBucket.value || !copyBuffer.value || copyBuffer.value.items.length !== 1) return
-    const source = copyBuffer.value.items[0]
+    const buffer = copyBuffer.value
+    const source = buffer.items[0]
     const target = `${prefix.value}${objectForm.target}${source.isDirectory ? '/' : ''}`
-    const done = await run(() =>
-      window.ossBrowser.objects.copy(currentBucket.value!.name, source.name, target)
-    )
-    if (done === undefined && errorMessage.value) return
-    modal.value = null
-    copyBuffer.value = null
-    await loadObjects()
+    await submitObjectChange(async () => {
+      await window.ossBrowser.objects.copy(currentBucket.value!.name, source.name, target)
+      if (copyBuffer.value === buffer) copyBuffer.value = null
+    })
   }
 
   async function createSymlink(): Promise<void> {
     if (!currentBucket.value || selectedObjects.value.length !== 1) return
-    const done = await run(() =>
+    await submitObjectChange(() =>
       window.ossBrowser.objects.createSymlink(
         currentBucket.value!.name,
         `${prefix.value}${objectForm.name}`,
         selectedObjects.value[0].name
       )
     )
-    if (done === undefined && errorMessage.value) return
-    modal.value = null
-    await loadObjects()
   }
 
   async function restoreSelected(): Promise<void> {
     if (!currentBucket.value || !selectedObjects.value.length) return
-    const done = await run(() =>
+    await submitObjectChange(() =>
       window.ossBrowser.objects.restore(
         currentBucket.value!.name,
         selectedObjects.value.map((item) => item.name),
         Number(objectForm.days)
       )
     )
-    if (done === undefined && errorMessage.value) return
-    modal.value = null
-    await loadObjects()
   }
 
-  async function uploadPaths(paths: string[]): Promise<void> {
-    if (!currentBucket.value || !paths.length) return
+  async function uploadPaths(
+    paths: string[],
+    bucketName: string,
+    targetPrefix: string
+  ): Promise<void> {
+    if (!paths.length) return
     const generation = accountGeneration
-    const bucketName = currentBucket.value.name
-    const targetPrefix = prefix.value
     let skipNames: string[] = []
     let preparationId: string | undefined
 
@@ -1537,15 +1507,23 @@ export function useAppController() {
         preparationId
       })
     )
-    if (done && generation === accountGeneration) await loadObjects()
+    if (
+      done &&
+      generation === accountGeneration &&
+      currentBucket.value?.name === bucketName &&
+      prefix.value === targetPrefix
+    )
+      await loadObjects()
   }
 
   async function upload(kind: 'files' | 'folder'): Promise<void> {
     if (!currentBucket.value) return
     const generation = accountGeneration
-    const paths = await window.ossBrowser.files.pickUpload(kind)
-    if (generation !== accountGeneration) return
-    await uploadPaths(paths)
+    const bucket = currentBucket.value.name
+    const targetPrefix = prefix.value
+    const paths = await run(() => window.ossBrowser.files.pickUpload(kind))
+    if (!paths || generation !== accountGeneration) return
+    await uploadPaths(paths, bucket, targetPrefix)
   }
 
   async function downloadSelected(): Promise<void> {
@@ -1553,22 +1531,19 @@ export function useAppController() {
     const generation = accountGeneration
     const bucket = currentBucket.value.name
     const items = JSON.parse(JSON.stringify(selectedObjects.value)) as ObjectInfo[]
-    const destination = await window.ossBrowser.files.pickDownloadFolder()
+    const destination = await run(() => window.ossBrowser.files.pickDownloadFolder())
     if (!destination || generation !== accountGeneration) return
-    const done = await run(() => window.ossBrowser.files.download(bucket, items, destination))
-    if (!done) return
+    await run(() => window.ossBrowser.files.download(bucket, items, destination))
   }
 
   async function applyAcl(): Promise<void> {
     if (!currentBucket.value || selectedObjects.value.length !== 1) return
     const bucketName = currentBucket.value.name
     const objectName = selectedObjects.value[0].name
-    const done = await run(() =>
-      window.ossBrowser.objects.setAcl(bucketName, objectName, objectForm.acl)
+    await submitObjectChange(
+      () => window.ossBrowser.objects.setAcl(bucketName, objectName, objectForm.acl),
+      false
     )
-    if (done === undefined && errorMessage.value) return
-    addressAccessCache.delete(addressAccessKey(bucketName, objectName))
-    modal.value = null
   }
 
   async function applyHeaders(): Promise<void> {
@@ -1584,21 +1559,29 @@ export function useAppController() {
       if (value) headers[name] = value
       else if (target.names.length === 1) headers[name] = null
     }
-    const done = await run(() =>
-      Promise.all(
-        target.names.map((name) =>
-          window.ossBrowser.objects.setHeaders(target.bucket, name, headers)
-        )
-      ).then(() => undefined)
-    )
-    if (generation !== accountGeneration || (done === undefined && errorMessage.value)) return
-    modal.value = null
+    if (!Object.keys(headers).length) {
+      modal.value = null
+      return
+    }
+    // The host serializes edits. Keep just one IPC request in flight and still try every object.
+    await submitObjectChange(async () => {
+      let firstError: Error | undefined
+      for (const name of target.names) {
+        if (generation !== accountGeneration) return
+        try {
+          await window.ossBrowser.objects.setHeaders(target.bucket, name, headers)
+        } catch (reason) {
+          firstError ??= reason instanceof Error ? reason : new Error(String(reason))
+        }
+      }
+      if (firstError) throw firstError
+    }, false)
   }
 
   async function createShareLink(): Promise<void> {
     const target = shareTarget.value
     const domain = selectedDomain.value
-    if (!target || !domain || shareGenerating.value || modal.value !== 'share') return
+    if (!target?.baseUrl || !domain || shareGenerating.value || modal.value !== 'share') return
     const expires = Number(objectForm.expires)
     const signed = shareNeedsExpiry.value
     if (
@@ -1609,7 +1592,8 @@ export function useAppController() {
       return
     }
     const process = target.names.length === 1 ? buildMediaProcess() : ''
-    const defaultDomain = domainOptions.value[0]
+    const base = target.baseUrl
+    const customDomain = domain !== base.host
     const profile = profileId()
     shareGenerating.value = true
     shareCopied.value = false
@@ -1617,8 +1601,8 @@ export function useAppController() {
     try {
       let urls: string[]
       if (!signed) {
-        const objectPath = target.names[0].split('/').map(encodeURIComponent).join('/')
-        const url = `${auth.secure ? 'https' : 'http'}://${domain}/${objectPath}`
+        const objectPath = encodeObjectPath(target.names[0])
+        const url = (customDomain ? `${base.protocol}//${domain}/` : base.href) + objectPath
         urls = [process ? `${url}?x-oss-process=${process}` : url]
       } else if (target.names.length === 1) {
         urls = [
@@ -1633,11 +1617,12 @@ export function useAppController() {
         urls = await window.ossBrowser.objects.signedUrls(target.bucket, target.names, expires)
       }
       if (modal.value !== 'share' || shareTarget.value !== target) return
-      if (signed && domain !== defaultDomain) {
+      if (signed && customDomain) {
+        // Path-style endpoints include the bucket and may use a non-standard port.
         urls = urls.map((url) => {
           const address = new URL(url)
-          address.host = domain
-          return address.href
+          const key = address.pathname.slice(base.pathname.length)
+          return `${address.protocol}//${domain}/${key}${address.search}`
         })
       }
       previewUrl.value = urls.join('\n')
@@ -1681,10 +1666,9 @@ export function useAppController() {
   async function copyShareUrl(): Promise<void> {
     const target = shareTarget.value
     if (!target || !previewUrl.value || shareGenerating.value) return
-    const copied = await run(async () => {
-      await window.ossBrowser.system.writeClipboard(previewUrl.value)
-      return true
-    })
+    const copied = await operationTask.runChange(() =>
+      window.ossBrowser.system.writeClipboard(previewUrl.value)
+    )
     if (!copied || modal.value !== 'share' || shareTarget.value !== target) return
     shareCopied.value = true
     if (shareCopyTimer) clearTimeout(shareCopyTimer)
@@ -1751,8 +1735,15 @@ export function useAppController() {
         objectPreview.value = { ...descriptor, url }
       }
     } catch (reason) {
-      if (generation === previewGeneration)
-        previewError.value = reason instanceof Error ? reason.message : String(reason)
+      if (generation !== previewGeneration) return
+      const message = reason instanceof Error ? reason.message : String(reason)
+      if (
+        message === '文本预览最大支持 5 MB，请下载后查看。' ||
+        message === '文件不是有效的 UTF-8 文本，请下载后查看。'
+      ) {
+        previewCanRetry.value = false
+      }
+      previewError.value = message
     } finally {
       if (generation === previewGeneration) previewLoading.value = false
     }
@@ -1848,6 +1839,7 @@ export function useAppController() {
       void window.ossBrowser.objects.discardPreview(url)
     }
     objectPreview.value = null
+    previewText.value = ''
     previewTextTarget = undefined
     previewLoading.value = false
     previewError.value = ''
@@ -1868,16 +1860,16 @@ export function useAppController() {
   }
 
   async function performClearSavedProfile(): Promise<void> {
-    await window.ossBrowser.profiles.clear()
+    if (!(await settingsTask.runChange(() => window.ossBrowser.profiles.clear()))) return
     auth.remember = false
     savedProfiles.value = []
     localStorage.removeItem('oss-browser-session')
   }
 
-  function openCdnCredentials(profile?: SavedProfileSummary): void {
+  function openCdnCredentials(profile = selectedLoginProfile.value): void {
     cdnCredentialTargetId.value = profile?.id || null
     Object.assign(cdnCredentialForm, {
-      accessKeyId: profile?.cdnAccessKeyId || auth.cdnCredentials?.accessKeyId || '',
+      accessKeyId: (profile ? profile.cdnAccessKeyId : auth.cdnCredentials?.accessKeyId) || '',
       accessKeySecret: profile ? '' : auth.cdnCredentials?.accessKeySecret || ''
     })
     showProfilesModal.value = false
@@ -1916,7 +1908,6 @@ export function useAppController() {
     })
     if (!nextProfiles) return
     savedProfiles.value = nextProfiles
-    if (loggedIn.value && targetId === profileId()) auth.cdnCredentials = credentials
     modal.value = null
   }
 
@@ -1959,26 +1950,24 @@ export function useAppController() {
   }
 
   async function performRemoveProfile(profile: SavedProfileSummary): Promise<void> {
-    await window.ossBrowser.profiles.remove(profile.id)
+    if (!(await settingsTask.runChange(() => window.ossBrowser.profiles.remove(profile.id)))) return
     if (profile.id === profileId()) {
       auth.remember = false
       localStorage.removeItem('oss-browser-session')
     }
-    savedProfiles.value = await window.ossBrowser.profiles.list()
+    savedProfiles.value = savedProfiles.value.filter((item) => item.id !== profile.id)
   }
 
   return {
-    objectIconRules,
-    imageProcessOptions,
-    videoProcessOptions,
     getObjectVisual,
+    objectChangePending,
     loggedIn,
     initializing,
-    directError,
     toastMessage,
     modal,
     showProfilesModal,
     selectedLoginProfileId,
+    selectedLoginProfile,
     transfers,
     showTransfers,
     activeTransferTab,
@@ -2006,8 +1995,8 @@ export function useAppController() {
     ramAccessKeys,
     activeRamUser,
     createdAccessKey,
+    creatingAccessKey,
     multipartUploads,
-    multipartBucket,
     bucketActionTarget,
     objectDetails,
     savedProfiles,
@@ -2044,11 +2033,7 @@ export function useAppController() {
     cancelUploadConflicts,
     auth,
     authTask,
-    browserTask,
-    operationTask,
     createFolderTask,
-    cloudTask,
-    settingsTask,
     anyPending,
     transferSummaries,
     activeTransferSummary,
@@ -2060,7 +2045,6 @@ export function useAppController() {
     canPauseTransfers,
     errorMessage,
     run,
-    clearAsyncErrors,
     OSS_REGIONS,
     bucketForm,
     objectForm,
@@ -2071,8 +2055,6 @@ export function useAppController() {
     mediaProcessOptions,
     settings,
     themeMode,
-    initializeSettings,
-    disposeSettings,
     openSettings,
     fileBrowser,
     buckets,
@@ -2085,6 +2067,7 @@ export function useAppController() {
     hasMoreObjects,
     selectedNames,
     searchText,
+    searchKeyword,
     searchingObjects,
     searchScannedCount,
     searchError,
@@ -2099,7 +2082,6 @@ export function useAppController() {
     navigationHistory,
     navigationIndex,
     favorites,
-    homeLocation,
     thumbnailUrls,
     imageDimensions,
     failedThumbnailNames,
@@ -2107,7 +2089,6 @@ export function useAppController() {
     filteredObjects,
     filteredBuckets,
     pageCounts,
-    loadAccountPreferences,
     openInitialLocation,
     refreshBuckets,
     loadBucketStorageStat,
@@ -2128,18 +2109,12 @@ export function useAppController() {
     setSortDirection,
     setGroupMode,
     loadObjects,
-    requestImageAssets,
     markThumbnailFailed,
     setViewMode,
-    enterDirectory,
     toggleSelection,
     toggleAll,
-    thumbnailObserverRoots,
-    thumbnailRootByElement,
-    thumbnailItemByElement,
     vThumbnail,
     showFileLoading,
-    fileLoadingTimer,
     appVersion,
     currentReleaseNotes,
     updateState,
@@ -2149,26 +2124,16 @@ export function useAppController() {
     disposeUpdates,
     handleUpdateAction,
     canPaste,
-    isSamePasteLocation,
-    pasteSourceName,
     pasteTargetExists,
 
     previewType,
-    toastTimer,
-    shareCopyTimer,
-    addressAccessCache,
-    domainOptionsBucket,
-    domainOptionsPromise,
     clearCompletedTransferRecords,
     pauseAllTransfers,
     resumeAllTransfers,
     retryFailedTransfers,
     retryTransfer,
     confirmDeleteAllTransfers,
-    resetDragState,
     resetAccountRuntimeState,
-    closeFloatingMenus,
-    handleGlobalKeydown,
     openContextMenu,
     openEmptyContextMenu,
     handleBlankClick,
@@ -2181,20 +2146,12 @@ export function useAppController() {
     loginFromForm,
     selectProfileForLogin,
     clearSelectedLoginProfile,
-    restoreSession,
     profileId,
     logout,
     confirmLogout,
-    isOpeningItem,
     openItem,
     openModal,
     handleObjectAction,
-    prepareAddressModal,
-    addressAccessKey,
-    getAddressNeedsExpiry,
-    invalidateBucketAddressAccess,
-    prefetchAddressData,
-    loadDomainOptions,
     prepareCacheRefresh,
     openCacheRefresh,
     updateCacheDomain,
@@ -2202,7 +2159,6 @@ export function useAppController() {
     showCachePanel,
     loadCacheRefreshTasks,
     loadCacheRefreshQuota,
-    submitCacheRefresh,
     confirmCacheRefresh,
     createBucket,
     deleteBucket,
@@ -2230,7 +2186,6 @@ export function useAppController() {
     applyHeaders,
     createShareLink,
     updateAddressDomain,
-    buildMediaProcess,
     toggleMediaProcess,
     copyShareUrl,
     openPreview,
@@ -2254,11 +2209,9 @@ export function useAppController() {
     openCdnCredentials,
     clearCdnCredentialForm,
     saveCdnCredentials,
-    performClearSavedProfile,
     useProfile,
     changeLocale,
     removeProfile,
-    performRemoveProfile,
     checkPermissions
   }
 }

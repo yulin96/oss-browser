@@ -5,6 +5,7 @@ export function useAsyncTask(onStart?: () => void): {
   error: Ref<string>
   clearError: () => void
   reset: () => void
+  runChange: (task: () => Promise<void>) => Promise<boolean | undefined>
   run: <T>(task: () => Promise<T>) => Promise<T | undefined>
 } {
   const pendingCount = ref(0)
@@ -40,6 +41,12 @@ export function useAsyncTask(onStart?: () => void): {
     clearError: () => {
       error.value = ''
     },
+    // A void return cannot distinguish success from a failed or superseded request.
+    runChange: (task) =>
+      run(async () => {
+        await task()
+        return true
+      }),
     run
   }
 }

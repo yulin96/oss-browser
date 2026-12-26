@@ -37,8 +37,10 @@ it('confirms only older uploads, refreshes the list and reports partial failures
     refreshBuckets: vi.fn(),
     setModal: vi.fn(),
     closeBucketMenu: vi.fn(),
-    invalidateAddressAccess: vi.fn(),
-    getError: () => ''
+    runChange: async (task) => {
+      await task()
+      return true
+    }
   })
   await state.openMultipart(bucket)
   expect(state.oldMultipartCount.value).toBe(1)

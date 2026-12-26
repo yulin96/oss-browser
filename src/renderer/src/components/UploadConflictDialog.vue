@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive } from 'vue'
+import { computed, reactive, watch } from 'vue'
 import type { AppController } from '../composables/useAppController'
 import { t } from '../i18n'
 import AppButton from './AppButton.vue'
@@ -20,6 +20,7 @@ const {
 } = props.controller
 
 const failedPreviewUrls = reactive(new Set<string>())
+watch(currentUploadConflict, () => failedPreviewUrls.clear())
 const showMediaComparison = computed(() => {
   const conflict = currentUploadConflict.value
   return Boolean(
@@ -124,7 +125,12 @@ function previewFailed(url?: string): boolean {
             <AppButton :label="t('替换')" @click="replaceUploadConflict" />
             <AppButton :label="t('全部替换')" @click="replaceAllUploadConflicts" />
             <AppButton :label="t('全部跳过')" @click="skipAllUploadConflicts" />
-            <AppButton :label="t('跳过')" tone="primary" @click="skipUploadConflict" />
+            <AppButton
+              :label="t('跳过')"
+              tone="primary"
+              aria-keyshortcuts="Enter"
+              @click="skipUploadConflict"
+            />
           </div>
         </div>
       </template>

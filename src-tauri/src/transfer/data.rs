@@ -96,6 +96,9 @@ impl Transfers {
         if let Some((id, n)) = part {
             r = r.q("uploadId", id).q("partNumber", n)
         } else {
+            if j.entry.forbid_overwrite {
+                r = r.h("x-oss-forbid-overwrite", "true");
+            }
             r = r.h(
                 "content-type",
                 mime_guess::from_path(&j.entry.path).first_or_octet_stream(),
@@ -120,7 +123,15 @@ impl Transfers {
         let b = &j.batch.bucket;
         let key = &j.entry.name;
         if key.ends_with('/') {
-            self.cloud.send(self.cloud.request("PUT", b, key)?).await?;
+            let r = self.cloud.request("PUT", b, key)?;
+            if j.entry.forbid_overwrite {
+                match self.cloud.send(r.h("x-oss-forbid-overwrite", "true")).await {
+                    Err(e) if e == "HTTP 409 FileAlreadyExists" => return Ok(()),
+                    result => result?,
+                };
+            } else {
+                self.cloud.send(r).await?;
+            }
             return Ok(());
         }
         let stamp = signature(&j.entry.path)?;
@@ -214,11 +225,14 @@ impl Transfers {
                 ))
             }
             body.push_str("</CompleteMultipartUpload>");
-            let r = self
+            let mut r = self
                 .cloud
                 .request("POST", b, key)?
                 .q("uploadId", &id)
                 .h("content-type", "application/xml");
+            if j.entry.forbid_overwrite {
+                r = r.h("x-oss-forbid-overwrite", "true");
+            }
             let response = self
                 .cloud
                 .body(r, body)
@@ -426,6 +440,7 @@ mod tests {
                 name: "file".into(),
                 relative: "file".into(),
                 replace: None,
+                forbid_overwrite: false,
             },
             id: "job".into(),
             cancel: Default::default(),

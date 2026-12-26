@@ -84,7 +84,7 @@ const api: OssBrowserApi = {
     signedUrl: (bucket, name, expires, process) =>
       call('objects:signedUrl', bucket, name, expires, process),
     signedUrls: (bucket, names, expires) => call('objects:signedUrls', bucket, names, expires),
-    defaultDomain: (bucket) => call('objects:defaultDomain', bucket),
+    defaultBaseUrl: (bucket) => call('objects:defaultBaseUrl', bucket),
     preparePreview: (bucket, name) => call('objects:preparePreview', bucket, name),
     discardPreview: (url) => call('objects:discardPreview', url),
     imageDimensions: (bucket, name) => call('objects:imageDimensions', bucket, name),
@@ -148,7 +148,6 @@ const api: OssBrowserApi = {
     getVersion: () => call('system:getVersion'),
     getReleaseNotes: () => call('system:getReleaseNotes'),
     openExternal: (url) => call('system:openExternal', url),
-    revealFile: (path) => call('system:revealFile', path),
     writeClipboard: (text) => call('system:writeClipboard', text)
   },
   window: {

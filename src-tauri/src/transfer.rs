@@ -27,6 +27,7 @@ struct Entry {
     path: PathBuf,
     relative: String,
     replace: Option<Value>,
+    forbid_overwrite: bool,
 }
 struct Preparation {
     args: Value,
@@ -201,6 +202,7 @@ fn walk(paths: Vec<PathBuf>, prefix: String) -> Result<Vec<Entry>> {
             path,
             relative,
             replace: None,
+            forbid_overwrite: false,
         });
     }
     Ok(files)
@@ -500,8 +502,10 @@ impl Transfers {
             let conflicts = self.conflicts(b, &p, &entries).await?;
             let mut rows = vec![];
             let mut urls = vec![];
-            for entry in &entries {
+            for entry in &mut entries {
                 if !conflicts.contains(&entry.name) {
+                    // An object may appear after the conflict scan, even on a later retry.
+                    entry.forbid_overwrite = true;
                     continue;
                 }
                 let mut row = json!({"name":entry.name,"displayName":entry.relative});
@@ -597,6 +601,7 @@ impl Transfers {
                     name,
                     relative,
                     replace,
+                    forbid_overwrite: false,
                 });
             }
         }

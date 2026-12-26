@@ -85,8 +85,7 @@ pnpm test:renderer
 The Vue WebView uses a typed API in `src/renderer/src/desktop.ts`. The Rust host in
 `src-tauri` manages the main window, native dialogs, clipboard, file access, updates and encrypted profiles.
 It signs OSS V4 and RAM, STS and CDN OpenAPI requests directly in Rust. Transfers stream through a shared
-HTTP client, with per-account checkpoints for multipart uploads and ranged downloads. Object previews
-use temporary loopback URLs. Dropping files onto the main window uploads to the current folder.
+HTTP client, with per-account checkpoints for multipart uploads and ranged downloads. PDF and font previews use temporary loopback URLs. Text previews require valid UTF-8 and are limited to 5 MiB. Dropping files onto the main window uploads to the current folder.
 
 For a CNAME or custom endpoint, enter the bucket region (for example, `cn-shanghai`) when it cannot
 be inferred from the hostname. The default is `cn-hangzhou`. Private share links last up to seven days with a long-term key. STS links last up to 12 hours and expire when the session ends.

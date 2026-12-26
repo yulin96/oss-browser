@@ -11,14 +11,14 @@ async function fixture(): Promise<{
   setHeaders: ReturnType<typeof vi.fn>
   pickDownloadFolder: ReturnType<typeof vi.fn>
   download: ReturnType<typeof vi.fn>
-  defaultDomain: ReturnType<typeof vi.fn>
+  defaultBaseUrl: ReturnType<typeof vi.fn>
   domains: ReturnType<typeof vi.fn>
   signedUrl: ReturnType<typeof vi.fn>
 }> {
   const setHeaders = vi.fn(async () => undefined)
   const pickDownloadFolder = vi.fn(async () => '/tmp/download')
   const download = vi.fn(async () => true)
-  const defaultDomain = vi.fn(async () => 'bucket.custom.example.com')
+  const defaultBaseUrl = vi.fn(async () => 'https://bucket.custom.example.com/')
   const domains = vi.fn(async () => ['assets.example.com'])
   const signedUrl = vi.fn(async () => 'https://bucket.custom.example.com/file.txt?Signature=test')
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() })
@@ -29,7 +29,7 @@ async function fixture(): Promise<{
       auth: { connect: vi.fn() },
       system: { platform: 'darwin' },
       objects: {
-        defaultDomain,
+        defaultBaseUrl,
         domains,
         signedUrl,
         isPublic: vi.fn(async () => false),
@@ -75,7 +75,15 @@ async function fixture(): Promise<{
     { name: 'file.txt', displayName: 'file.txt', size: 1, isDirectory: false }
   ]
   controller.selectedNames.value = new Set(['file.txt'])
-  return { controller, setHeaders, pickDownloadFolder, download, defaultDomain, domains, signedUrl }
+  return {
+    controller,
+    setHeaders,
+    pickDownloadFolder,
+    download,
+    defaultBaseUrl,
+    domains,
+    signedUrl
+  }
 }
 
 describe('object action contracts', () => {
@@ -352,13 +360,13 @@ describe('object action contracts', () => {
     expect(controller.previewCanRetry.value).toBe(true)
   })
   it('uses the configured default domain with no region and ignores an invalid remembered domain', async () => {
-    const { controller, defaultDomain, signedUrl } = await fixture()
+    const { controller, defaultBaseUrl, signedUrl } = await fixture()
     vi.spyOn(localStorage, 'getItem').mockImplementation((key) =>
       key.startsWith('oss-browser-domain:') ? 'bucket..aliyuncs.com' : null
     )
     controller.handleObjectAction('share')
     await vi.waitFor(() => expect(controller.sharePreparing.value).toBe(false))
-    expect(defaultDomain).toHaveBeenCalledExactlyOnceWith('bucket')
+    expect(defaultBaseUrl).toHaveBeenCalledExactlyOnceWith('bucket')
     expect(controller.domainOptions.value).toEqual([
       'bucket.custom.example.com',
       'assets.example.com'
@@ -393,9 +401,9 @@ describe('object action contracts', () => {
   })
 
   it('reports default-domain failures and does not generate a link with stale domain state', async () => {
-    const { controller, defaultDomain, signedUrl } = await fixture()
+    const { controller, defaultBaseUrl, signedUrl } = await fixture()
     controller.selectedDomain.value = 'stale.example.com'
-    defaultDomain.mockRejectedValueOnce(new Error('domain unavailable'))
+    defaultBaseUrl.mockRejectedValueOnce(new Error('domain unavailable'))
     controller.handleObjectAction('share')
     await vi.waitFor(() => expect(controller.sharePreparing.value).toBe(false))
     expect(controller.errorMessage.value).toBe('domain unavailable')
@@ -462,4 +470,269 @@ describe('object action contracts', () => {
     await pending
     expect(download).not.toHaveBeenCalled()
   })
+})
+
+describe('pending operations', () => {
+  it('does not close a new account dialog when an old rename finishes', async () => {
+    const { controller } = await fixture()
+    const move = Promise.withResolvers<void>()
+    Object.assign(window.ossBrowser.objects, { move: () => move.promise })
+    controller.openModal('rename')
+    controller.objectForm.target = 'next'
+    const renaming = controller.renameSelected()
+    controller.resetAccountRuntimeState()
+    controller.modal.value = 'settings'
+    move.resolve()
+    await renaming
+    expect(controller.modal.value).toBe('settings')
+  })
+
+  it('keeps upload destination and leaves another directory selection untouched', async () => {
+    const { controller } = await fixture()
+    const picker = Promise.withResolvers<string[]>()
+    const upload = vi.fn(async () => true)
+    Object.assign(window.ossBrowser.files, { pickUpload: () => picker.promise, upload })
+    Object.assign(window.ossBrowser.objects, { list: vi.fn() })
+    controller.settings.uploadConflictPolicy = 'replace'
+    controller.prefix.value = 'start/'
+    const pending = controller.upload('files')
+    controller.prefix.value = 'elsewhere/'
+    picker.resolve(['/test'])
+    await pending
+    expect(upload).toHaveBeenCalledWith('bucket', 'start/', ['/test'], expect.anything())
+    expect(window.ossBrowser.objects.list).not.toHaveBeenCalled()
+    expect(controller.selectedNames.value.has('file.txt')).toBe(true)
+  })
+
+  it('uses the exact encoded OSS key when preparing CDN refresh', async () => {
+    const { controller } = await fixture()
+    controller.selectedCdnDomain.value = 'assets.example.com'
+    controller.prepareCacheRefresh({ ...controller.objects.value[0], name: 'dir//a #?%2F.txt' })
+    expect(controller.cacheForm.objectPath).toBe(
+      'https://assets.example.com/dir//a%20%23%3F%252F.txt'
+    )
+  })
+
+  it('does not reuse the previous account quota for the same CDN domain', async () => {
+    const { controller } = await fixture()
+    const quota = Promise.withResolvers<{ fileRemain: string }>()
+    Object.assign(window.ossBrowser, { cache: { quota: () => quota.promise } })
+    controller.selectedCdnDomain.value = 'assets.example.com'
+    const pending = controller.loadCacheRefreshQuota()
+    controller.resetAccountRuntimeState()
+    controller.selectedCdnDomain.value = 'assets.example.com'
+    quota.resolve({ fileRemain: '123' })
+    await pending
+    expect(controller.cacheRefreshQuota.value).toBeNull()
+  })
+
+  it('does not send a stale STS token after changing to a permanent key', async () => {
+    const { controller } = await fixture()
+    Object.assign(controller.auth, { accessKeyId: 'normal', stsToken: 'stale', remember: false })
+    vi.mocked(window.ossBrowser.auth.connect).mockResolvedValue([])
+    await controller.login()
+    expect(vi.mocked(window.ossBrowser.auth.connect).mock.calls[0][0].stsToken).toBeFalsy()
+  })
+
+  it('allows a second file to open after closing a pending preview', async () => {
+    const { controller } = await fixture()
+    const first = Promise.withResolvers<{ content: string; etag: string }>()
+    Object.assign(window.ossBrowser.objects, { readText: () => first.promise })
+    const item = controller.objects.value[0]
+    const other = { ...item, name: 'other.jpg', displayName: 'other.jpg' }
+    controller.objects.value.push(other)
+    const loading = controller.openItem(item)
+    controller.modal.value = null
+    await controller.openItem(other)
+    first.resolve({ content: 'old', etag: '1' })
+    await loading
+    expect(controller.objectPreview.value?.name).toBe('other.jpg')
+  })
+})
+
+it('does not read or rewrite any metadata for an empty bulk edit', async () => {
+  const { controller, setHeaders } = await fixture()
+  controller.objects.value.push({
+    name: 'two.txt',
+    displayName: 'two.txt',
+    size: 1,
+    isDirectory: false
+  })
+  controller.selectedNames.value = new Set(['file.txt', 'two.txt'])
+  controller.handleObjectAction('headers')
+  await controller.applyHeaders()
+  expect(setHeaders).not.toHaveBeenCalled()
+})
+
+it('ignores a Bucket creation completed after switching accounts', async () => {
+  const { controller } = await fixture()
+  const pending = Promise.withResolvers<void>()
+  const list = vi.fn(async () => [])
+  Object.assign(window.ossBrowser, { buckets: { create: () => pending.promise, list } })
+  const creating = controller.createBucket()
+  controller.resetAccountRuntimeState()
+  controller.modal.value = 'settings'
+  pending.resolve()
+  await creating
+  expect(list).not.toHaveBeenCalled()
+  expect(controller.modal.value).toBe('settings')
+})
+
+it('keeps the active RAM user when an older key list returns last', async () => {
+  const { controller } = await fixture()
+  const pending = Promise.withResolvers<[]>()
+  Object.assign(window.ossBrowser, {
+    ram: { listAccessKeys: async (user: string) => (user === 'old' ? pending.promise : []) }
+  })
+  const first = controller.openRamKeys({ userName: 'old' })
+  await controller.openRamKeys({ userName: 'new' })
+  pending.resolve([])
+  await first
+  expect(controller.activeRamUser.value?.userName).toBe('new')
+})
+
+it('does not issue duplicate AccessKey creation requests while waiting', async () => {
+  const { controller } = await fixture()
+  const createAccessKey = vi.fn(async () => ({ accessKeyId: 'id' }))
+  Object.assign(window.ossBrowser, { ram: { createAccessKey, listAccessKeys: async () => [] } })
+  await controller.openRamKeys({ userName: 'user' })
+  await Promise.all([controller.createRamAccessKey(), controller.createRamAccessKey()])
+  expect(createAccessKey).toHaveBeenCalledTimes(1)
+})
+
+it('checks public access on demand and rechecks when reopening a link', async () => {
+  const { controller, domains } = await fixture()
+  const isPublic = vi.mocked(window.ossBrowser.objects.isPublic)
+  isPublic.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+  controller.openContextMenu(
+    { preventDefault: vi.fn() } as unknown as MouseEvent,
+    controller.objects.value[0]
+  )
+  expect(isPublic).not.toHaveBeenCalled()
+  expect(domains).not.toHaveBeenCalled()
+  controller.handleObjectAction('share')
+  await vi.waitFor(() => expect(controller.sharePreparing.value).toBe(false))
+  expect(controller.shareNeedsExpiry.value).toBe(false)
+  controller.modal.value = null
+  controller.handleObjectAction('share')
+  await vi.waitFor(() => expect(controller.sharePreparing.value).toBe(false))
+  expect(controller.shareNeedsExpiry.value).toBe(true)
+  expect(controller.previewUrl.value).toBe('')
+})
+
+it('drops an endpoint port and path prefix when switching a signed URL to CNAME', async () => {
+  const { controller, signedUrl, defaultBaseUrl } = await fixture()
+  defaultBaseUrl.mockResolvedValue('http://127.0.0.1:9000/bucket/')
+  signedUrl.mockResolvedValue('http://127.0.0.1:9000/bucket/file.txt?sig=test')
+  controller.handleObjectAction('share')
+  await vi.waitFor(() => expect(controller.sharePreparing.value).toBe(false))
+  controller.selectedDomain.value = 'assets.example.com'
+  await controller.createShareLink()
+  expect(controller.previewUrl.value).toBe('http://assets.example.com/file.txt?sig=test')
+})
+
+it('preserves the bucket prefix on public path-style endpoints', async () => {
+  const { controller, defaultBaseUrl } = await fixture()
+  defaultBaseUrl.mockResolvedValue('http://127.0.0.1:9000/bucket/')
+  vi.mocked(window.ossBrowser.objects.isPublic).mockResolvedValue(true)
+  controller.handleObjectAction('share')
+  await vi.waitFor(() => expect(controller.sharePreparing.value).toBe(false))
+  expect(controller.previewUrl.value).toBe('http://127.0.0.1:9000/bucket/file.txt')
+})
+
+it('edits the saved account selected on the login page when configuring CDN', async () => {
+  const { controller } = await fixture()
+  const profile = (await window.ossBrowser.profiles.connect('test')).profile
+  controller.savedProfiles.value = [profile]
+  controller.selectProfileForLogin(profile)
+  const setCdnCredentials = vi.fn()
+  Object.assign(window.ossBrowser.profiles, { setCdnCredentials, list: async () => [profile] })
+  controller.openCdnCredentials()
+  expect(controller.cdnCredentialTargetId.value).toBe(profile.id)
+  const credentials = { accessKeyId: 'cdn-test', accessKeySecret: 'test-only' }
+  Object.assign(controller.cdnCredentialForm, credentials)
+  await controller.saveCdnCredentials()
+  expect(setCdnCredentials).toHaveBeenCalledExactlyOnceWith(profile.id, credentials)
+  expect(controller.auth.cdnCredentials).toBeUndefined()
+})
+
+it('submits only the CDN path shown when confirmation was requested', async () => {
+  const { controller } = await fixture()
+  const refresh = vi.fn()
+  Object.assign(window.ossBrowser, { cache: { refresh } })
+  controller.selectedCdnDomain.value = 'assets.example.com'
+  controller.cacheForm.objectPath = 'https://assets.example.com/a'
+  controller.confirmCacheRefresh()
+  controller.cacheForm.objectPath = 'https://assets.example.com/b'
+  await controller.confirmation.value!.action()
+  expect(refresh).toHaveBeenCalledWith(
+    expect.objectContaining({ objectPath: 'https://assets.example.com/a' })
+  )
+})
+
+it('does not reset the current directory after a deletion elsewhere', async () => {
+  const { controller } = await fixture()
+  const list = vi.fn()
+  Object.assign(window.ossBrowser.objects, { remove: vi.fn(), list })
+  controller.removeSelected()
+  controller.prefix.value = 'elsewhere/'
+  await controller.confirmation.value!.action()
+  expect(list).not.toHaveBeenCalled()
+})
+
+it('does not enqueue more header writes after switching accounts', async () => {
+  const { controller, setHeaders } = await fixture()
+  const pending = Promise.withResolvers<void>()
+  setHeaders.mockReturnValueOnce(pending.promise)
+  controller.objects.value.push({
+    name: 'two.txt',
+    displayName: 'two.txt',
+    size: 1,
+    isDirectory: false
+  })
+  controller.selectedNames.value = new Set(['file.txt', 'two.txt'])
+  controller.handleObjectAction('headers')
+  controller.objectForm.cacheControl = 'no-cache'
+  const applying = controller.applyHeaders()
+  controller.resetAccountRuntimeState()
+  pending.resolve()
+  await applying
+  expect(setHeaders).toHaveBeenCalledTimes(1)
+})
+
+it('submits a rename once and does not dismiss another dialog on completion', async () => {
+  const { controller } = await fixture()
+  const pending = Promise.withResolvers<void>()
+  const move = vi.fn(() => pending.promise)
+  Object.assign(window.ossBrowser.objects, {
+    move,
+    list: vi.fn(async () => ({ objects: [], isTruncated: false }))
+  })
+  controller.openModal('rename')
+  controller.objectForm.target = 'changed.txt'
+  const first = controller.renameSelected()
+  const second = controller.renameSelected()
+  controller.openModal('settings')
+  pending.resolve()
+  await Promise.all([first, second])
+  expect(move).toHaveBeenCalledTimes(1)
+  expect(controller.modal.value).toBe('settings')
+})
+
+it('continues the batch and reports a header write error after processing all objects', async () => {
+  const { controller, setHeaders } = await fixture()
+  setHeaders.mockRejectedValueOnce(new Error('test error'))
+  controller.objects.value.push({
+    name: 'two.txt',
+    displayName: 'two.txt',
+    size: 1,
+    isDirectory: false
+  })
+  controller.selectedNames.value = new Set(['file.txt', 'two.txt'])
+  controller.handleObjectAction('headers')
+  controller.objectForm.cacheControl = 'no-cache'
+  await controller.applyHeaders()
+  expect(setHeaders).toHaveBeenCalledTimes(2)
+  expect(controller.modal.value).toBe('headers')
+  expect(controller.errorMessage.value).toBe('test error')
 })

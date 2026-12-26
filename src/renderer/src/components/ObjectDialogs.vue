@@ -9,6 +9,7 @@ const props = defineProps<{ controller: AppController }>()
 const {
   modal,
   objectDetails,
+  objectChangePending,
   objectForm,
   selectedObjects,
   pasteTargetExists,
@@ -35,7 +36,6 @@ const {
             id="new-folder-name"
             v-model.trim="objectForm.name"
             :disabled="createFolderTask.pending.value"
-            @keydown.enter="createFolder"
           />
         </div>
         <ErrorMessage v-if="createFolderTask.error.value" :message="createFolderTask.error.value" />
@@ -44,6 +44,7 @@ const {
             :label="t('创建')"
             tone="primary"
             :disabled="!objectForm.name || createFolderTask.pending.value"
+            aria-keyshortcuts="Enter"
             @click="createFolder"
         /></template>
       </ModalShell>
@@ -57,7 +58,8 @@ const {
           ><AppButton :label="t('取消')" @click="modal = null" /><AppButton
             :label="t('重命名')"
             tone="primary"
-            :disabled="!objectForm.target"
+            :disabled="objectChangePending || !objectForm.target"
+            aria-keyshortcuts="Enter"
             @click="renameSelected"
         /></template>
       </ModalShell>
@@ -79,7 +81,8 @@ const {
           ><AppButton :label="t('取消')" @click="modal = null" /><AppButton
             :label="t('创建副本')"
             tone="primary"
-            :disabled="!objectForm.target || pasteTargetExists"
+            :disabled="objectChangePending || !objectForm.target || pasteTargetExists"
+            aria-keyshortcuts="Enter"
             @click="pasteWithNewName"
         /></template>
       </ModalShell>
@@ -96,7 +99,8 @@ const {
           ><AppButton :label="t('取消')" @click="modal = null" /><AppButton
             :label="t('移动')"
             tone="primary"
-            :disabled="!objectForm.target.startsWith('oss://')"
+            :disabled="objectChangePending || !objectForm.target.startsWith('oss://')"
+            aria-keyshortcuts="Enter"
             @click="transferSelected(true)"
         /></template>
       </ModalShell>
@@ -116,6 +120,8 @@ const {
           ><AppButton :label="t('取消')" @click="modal = null" /><AppButton
             :label="t('保存')"
             tone="primary"
+            :disabled="objectChangePending"
+            aria-keyshortcuts="Enter"
             @click="applyAcl"
         /></template>
       </ModalShell>
@@ -142,6 +148,8 @@ const {
           ><AppButton :label="t('取消')" @click="modal = null" /><AppButton
             :label="t('保存')"
             tone="primary"
+            :disabled="objectChangePending"
+            aria-keyshortcuts="Enter"
             @click="applyHeaders"
         /></template>
       </ModalShell>
@@ -158,7 +166,8 @@ const {
           ><AppButton :label="t('取消')" @click="modal = null" /><AppButton
             :label="t('创建')"
             tone="primary"
-            :disabled="!objectForm.name"
+            :disabled="objectChangePending || !objectForm.name"
+            aria-keyshortcuts="Enter"
             @click="createSymlink"
         /></template>
       </ModalShell>
@@ -175,6 +184,8 @@ const {
           ><AppButton :label="t('取消')" @click="modal = null" /><AppButton
             :label="t('提交恢复')"
             tone="primary"
+            :disabled="objectChangePending"
+            aria-keyshortcuts="Enter"
             @click="restoreSelected"
         /></template>
       </ModalShell>

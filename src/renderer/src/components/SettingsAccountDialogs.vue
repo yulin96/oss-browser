@@ -382,6 +382,7 @@ const {
             :disabled="
               Boolean(cdnCredentialForm.accessKeyId) !== Boolean(cdnCredentialForm.accessKeySecret)
             "
+            aria-keyshortcuts="Enter"
             @click="saveCdnCredentials"
           />
         </template>

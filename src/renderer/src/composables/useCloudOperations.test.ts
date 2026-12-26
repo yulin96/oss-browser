@@ -31,7 +31,10 @@ function fixture(): {
     ],
     ramForm: { ramUserName: '', ramDisplayName: '', ramComments: '' },
     setModal,
-    getError: () => '',
+    runChange: async (task) => {
+      await task()
+      return true
+    },
     setError
   })
   return { cloud, setModal, setError, requestConfirmation }
@@ -97,4 +100,34 @@ describe('cloud operation account isolation', () => {
     expect(cloud.ramAccessKeys.value).toEqual([])
     expect(listAccessKeys).not.toHaveBeenCalled()
   })
+})
+
+it('does not replace the selected RAM user with an earlier key list', async () => {
+  const first = deferred<{ accessKeyId: string }[]>()
+  const listAccessKeys = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValueOnce([])
+  vi.stubGlobal('window', { ossBrowser: { ram: { listAccessKeys } } })
+  const { cloud } = fixture()
+  const old = cloud.openRamKeys({ userName: 'first' })
+  await cloud.openRamKeys({ userName: 'second' })
+  first.resolve([{ accessKeyId: 'old' }])
+  await old
+  expect(cloud.activeRamUser.value?.userName).toBe('second')
+  expect(cloud.ramAccessKeys.value).toEqual([])
+})
+
+it('creates just one RAM access key on repeated clicks', async () => {
+  const pending = deferred<{ accessKeyId: string }>()
+  const createAccessKey = vi.fn(() => pending.promise)
+  vi.stubGlobal('window', {
+    ossBrowser: { ram: { createAccessKey, listAccessKeys: async () => [] } }
+  })
+  const { cloud } = fixture()
+  cloud.editRamUser({ userName: 'user' })
+  const first = cloud.createRamAccessKey()
+  const second = cloud.createRamAccessKey()
+  expect(cloud.creatingAccessKey.value).toBe(true)
+  pending.resolve({ accessKeyId: 'key' })
+  await Promise.all([first, second])
+  expect(createAccessKey).toHaveBeenCalledTimes(1)
+  expect(cloud.creatingAccessKey.value).toBe(false)
 })

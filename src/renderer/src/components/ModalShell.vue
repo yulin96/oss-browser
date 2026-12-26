@@ -35,15 +35,32 @@ function handleClose(): void {
 }
 
 function handleKeydown(event: KeyboardEvent): void {
-  if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return
-  if (document.querySelector('[data-slot="alert-dialog-content"][data-state="open"]')) return
+  if (event.key !== 'Escape' && event.key !== 'Enter') return
+  if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229) return
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  if (document.querySelector('[data-slot="alert-dialog-content"]')) return
 
   const openModals = document.querySelectorAll<HTMLElement>('.modal-mask')
   if (openModals.item(openModals.length - 1) !== modalMask.value) return
 
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    handleClose()
+    return
+  }
+
+  // Buttons, selectors, multiline editors and other controls own their Enter key.
+  const target = event.target
+  if (!(target instanceof HTMLElement) || !modalMask.value?.contains(target)) return
+  const singleLine =
+    target instanceof HTMLInputElement && ['text', 'number', 'password'].includes(target.type)
+  if (!singleLine && !target.classList.contains('modal-card')) return
+  const action = modalMask.value.querySelector<HTMLElement>('[aria-keyshortcuts="Enter"]')
+  if (!action || action.getAttribute('aria-disabled') === 'true') return
   event.preventDefault()
   event.stopImmediatePropagation()
-  handleClose()
+  action.click()
 }
 </script>
 
@@ -67,6 +84,7 @@ function handleKeydown(event: KeyboardEvent): void {
               role="button"
               tabindex="0"
               :aria-label="t('关闭')"
+              aria-keyshortcuts="Escape"
               @click="handleClose"
             >
               <X :size="18" />

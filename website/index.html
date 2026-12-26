@@ -281,20 +281,19 @@
               <code>01 / STACK</code>
               <h3>Tauri + Vue 3 + TypeScript</h3>
               <p>
-                Tauri 提供桌面能力，Vue 3 负责渲染界面，TypeScript
-                用于阿里云 SDK 服务与界面代码。
+                界面使用 Vue 3 和 TypeScript，Rust 负责请求签名和文件传输。
               </p>
             </article>
             <article>
               <code>02 / PROCESS</code>
               <h3>桌面权限隔离</h3>
-              <p>OSS 请求、凭证访问和文件系统操作由 Rust 主进程和独立服务执行，界面通过受限命令调用。</p>
+              <p>界面通过 Tauri 命令访问云服务、本地文件和系统凭证。</p>
             </article>
             <article>
               <code>03 / LOCAL DATA</code>
               <h3>账号数据保存在本地</h3>
               <p>
-                首页位置和收藏按账号存储，保存的凭证由 系统密钥环 保护。
+                每个账号单独保存首页、收藏和访问域名。
               </p>
             </article>
             <article>
@@ -323,7 +322,7 @@
             <div class="eyebrow eyebrow-light"><span></span> 本地安全边界</div>
             <h2>凭证与本地数据处理</h2>
             <p>
-              保存的凭证使用 AES-GCM 加密，密钥由系统密钥环保管。首页和收藏按账号保存，显示设置与传输断点也保存在本机。传输记录仅在当前会话中显示。
+              Windows 使用当前用户的 DPAPI 加密凭证。macOS 和 Linux 使用 AES-256-GCM 加密凭证，密钥由系统密钥环保管。显示设置和传输断点保存在本机，传输记录仅在当前会话中显示。
             </p>
             <div class="security-note">
               OSS Browser 是独立维护的第三方项目，并非阿里云官方客户端。发布包由仓库中的 GitHub
@@ -344,7 +343,7 @@
             <div>
               <i>03</i
               ><span
-                ><strong>开放源代码</strong><small>主进程、独立服务与界面代码均可审查</small></span
+                ><strong>开放源代码</strong><small>Rust 和 Vue 源码均可在 GitHub 查看</small></span
               >
             </div>
           </div>

@@ -610,3 +610,146 @@ async fn ram_removal_stops_on_policy_failure() {
     assert_eq!(calls.len(), 2);
     assert_eq!(calls[1].headers["x-acs-action"], "DetachPolicyFromUser");
 }
+
+#[tokio::test]
+async fn text_preview_checks_actual_bytes_before_editing() {
+    let f = Fixture::new(|c| {
+        let bytes = match c.uri.path() {
+            "/bucket/large" => vec![b'x'; 5 * MB + 1],
+            "/bucket/full" => vec![b'x'; 5 * MB],
+            "/bucket/invalid" => vec![0xff, 0xfe],
+            _ => "文本".as_bytes().to_vec(),
+        };
+        let body = axum::body::Body::from_stream(futures_util::stream::iter(
+            bytes
+                .chunks(MB)
+                .map(|s| Ok::<_, std::io::Error>(Bytes::copy_from_slice(s)))
+                .collect::<Vec<_>>(),
+        ));
+        ([("etag", "v1")], body).into_response()
+    })
+    .await;
+    for name in ["large", "invalid", "full", "unicode"] {
+        let result = f
+            .cloud
+            .oss("objects:readText", &json!(["bucket", name]))
+            .await;
+        match name {
+            "full" => assert_eq!(result.unwrap()["content"].as_str().unwrap().len(), 5 * MB),
+            "unicode" => assert_eq!(result.unwrap(), json!({"content":"文本","etag":"v1"})),
+            _ => assert!(result.is_err(), "{name} must not become editable"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn folder_creation_preserves_repeated_slashes() {
+    let f = Fixture::new(|_| StatusCode::OK.into_response()).await;
+    f.cloud
+        .oss("objects:createFolder", &json!(["bucket", "a//"]))
+        .await
+        .unwrap();
+    assert_eq!(f.mock.calls.lock().unwrap()[0].uri.path(), "/bucket/a//");
+}
+
+#[tokio::test]
+async fn details_do_not_duplicate_metadata() {
+    let f =
+        Fixture::new(|_| [("x-oss-meta-owner", "tester"), ("etag", "v1")].into_response()).await;
+    let details = f
+        .cloud
+        .oss("objects:details", &json!(["bucket", "file"]))
+        .await
+        .unwrap();
+    assert_eq!(details["metadata"]["owner"], "tester");
+    assert!(details["headers"]["x-oss-meta-owner"].is_null());
+    assert_eq!(details["headers"]["etag"], "v1");
+}
+
+#[tokio::test]
+async fn prepared_uploads_only_replace_confirmed_conflicts() {
+    let f = Fixture::new(|c| match c.method {
+        Method::HEAD if c.uri.path().ends_with("/existing") => StatusCode::OK.into_response(),
+        Method::HEAD => StatusCode::NOT_FOUND.into_response(),
+        Method::POST if c.uri.query() == Some("uploads") => {
+            "<InitiateMultipartUploadResult><UploadId>id</UploadId></InitiateMultipartUploadResult>"
+                .into_response()
+        }
+        Method::PUT if c.uri.query().is_some() => [("etag", "part")].into_response(),
+        _ if c.headers.contains_key("x-oss-forbid-overwrite") => (
+            StatusCode::CONFLICT,
+            "<Error><Code>FileAlreadyExists</Code></Error>",
+        )
+            .into_response(),
+        Method::POST => "<CompleteMultipartUploadResult/>".into_response(),
+        _ => [("etag", "written")].into_response(),
+    })
+    .await;
+    for (name, size) in [("existing", 1), ("small", 1), ("large", MB + 1)] {
+        let path = f.dir.path().join(name);
+        std::fs::write(&path, vec![0; size]).unwrap();
+        let prep = f
+            .file("files:findUploadConflicts", json!(["bucket", "", [path]]))
+            .await;
+        let result = f
+            .file(
+                "files:upload",
+                json!(["bucket","",[path],{"preparationId":prep["id"]}]),
+            )
+            .await;
+        assert_eq!(result, name == "existing", "{name}");
+    }
+}
+
+#[tokio::test]
+async fn creates_never_overwrite_existing_objects() {
+    let f = Fixture::new(|c| {
+        if c.headers.contains_key("x-oss-forbid-overwrite") {
+            (
+                StatusCode::CONFLICT,
+                "<Error><Code>FileAlreadyExists</Code></Error>",
+            )
+                .into_response()
+        } else {
+            StatusCode::OK.into_response()
+        }
+    })
+    .await;
+    for ch in ["objects:createSymlink", "objects:createFolder"] {
+        assert!(
+            f.cloud
+                .oss(ch, &json!(["bucket", "name", "file"]))
+                .await
+                .is_err(),
+            "{ch}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn public_share_base_includes_path_style_bucket() {
+    let f = Fixture::new(missing).await;
+    let base = f
+        .cloud
+        .oss("objects:defaultBaseUrl", &json!(["bucket"]))
+        .await
+        .unwrap();
+    let url = f.cloud.request("GET", "bucket", "file.txt").unwrap();
+    assert_eq!(format!("{}file.txt", strv(&base)), url.url());
+}
+
+#[tokio::test]
+async fn invalid_last_move_target_prevents_all_writes() {
+    let f = Fixture::new(|_| "<CopyObjectResult/>".into_response()).await;
+    let items = json!([{"name":"x","displayName":"x"},{"name":"dir/","displayName":"dir"}]);
+    assert!(
+        f.cloud
+            .oss(
+                "objects:transfer",
+                &json!(["bucket", items, "oss://bucket/dir/", true])
+            )
+            .await
+            .is_err()
+    );
+    assert!(f.mock.calls.lock().unwrap().is_empty());
+}

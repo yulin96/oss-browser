@@ -16,8 +16,7 @@ export function useBucketOperations(options: {
   refreshBuckets: () => Promise<void>
   setModal: (modal: 'bucket-acl' | 'multipart' | null) => void
   closeBucketMenu: () => void
-  invalidateAddressAccess: (bucket: string) => void
-  getError: () => string
+  runChange: (task: () => Promise<void>) => Promise<boolean | undefined>
 }): {
   multipartUploads: Ref<MultipartUploadInfo[]>
   multipartBucket: Ref<BucketInfo | null>
@@ -63,10 +62,10 @@ export function useBucketOperations(options: {
   }
 
   async function createBucket(): Promise<void> {
-    const done = await options.run(() =>
+    const done = await options.runChange(() =>
       window.ossBrowser.buckets.create(options.form.name, options.form.region, options.form.acl)
     )
-    if (done === undefined && options.getError()) return
+    if (!done) return
     options.setModal(null)
     await options.refreshBuckets()
   }
@@ -82,8 +81,8 @@ export function useBucketOperations(options: {
   }
 
   async function performDeleteBucket(bucket: BucketInfo): Promise<void> {
-    const done = await options.run(() => window.ossBrowser.buckets.remove(bucket.name))
-    if (done === undefined && options.getError()) return
+    const done = await options.runChange(() => window.ossBrowser.buckets.remove(bucket.name))
+    if (!done) return
     if (options.getCurrentBucket()?.name === bucket.name) options.clearCurrentBucket()
     await options.refreshBuckets()
   }
@@ -91,11 +90,10 @@ export function useBucketOperations(options: {
   async function applyBucketAcl(): Promise<void> {
     if (!bucketActionTarget.value) return
     const bucketName = bucketActionTarget.value.name
-    const done = await options.run(() =>
+    const done = await options.runChange(() =>
       window.ossBrowser.buckets.setAcl(bucketName, options.form.acl)
     )
-    if (done === undefined && options.getError()) return
-    options.invalidateAddressAccess(bucketName)
+    if (!done) return
     options.setModal(null)
     await options.refreshBuckets()
   }
@@ -126,10 +124,10 @@ export function useBucketOperations(options: {
   async function performAbortMultipart(upload: MultipartUploadInfo): Promise<void> {
     if (!multipartBucket.value) return
     const bucket = multipartBucket.value
-    const done = await options.run(() =>
+    const done = await options.runChange(() =>
       window.ossBrowser.buckets.abortMultipart(bucket.name, upload.name, upload.uploadId)
     )
-    if (done === undefined && options.getError()) return
+    if (!done) return
     await openMultipart(bucket)
   }
 

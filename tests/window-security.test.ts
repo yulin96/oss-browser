@@ -5,7 +5,9 @@ it('routes every renderer channel through the Rust backend', async () => {
   const dir = 'src-tauri/src/'
   const rust = (
     await Promise.all(
-      (await readdir(dir)).filter((p) => p.endsWith('.rs')).map((p) => readFile(dir + p, 'utf8'))
+      (await readdir(dir))
+        .filter((p) => p.endsWith('.rs') && p !== 'integration.rs')
+        .map((p) => readFile(dir + p, 'utf8'))
     )
   ).join('\n')
   const desktop = await readFile('src/renderer/src/desktop.ts', 'utf8')

@@ -301,11 +301,15 @@ impl Cloud {
         items: Vec<(&str, String)>,
         remove: bool,
     ) -> Reply {
+        if target == b
+            && items
+                .iter()
+                .any(|(from, to)| *from == to || from.ends_with('/') && to.starts_with(from))
+        {
+            return Err("目标路径不能与源路径相同或位于源目录内部".into());
+        }
         let mut copied = vec![];
         for (from, to) in items {
-            if target == b && (from == to || from.ends_with('/') && to.starts_with(from)) {
-                return Err("目标路径不能与源路径相同或位于源目录内部".into());
-            }
             for name in self.names(b, from).await? {
                 let destination = format!("{to}{}", &name[from.len()..]);
                 let r = self
@@ -413,8 +417,11 @@ impl Cloud {
         let mut metadata = Fields::new();
         for (k, v) in current.headers() {
             let v = String::from_utf8_lossy(v.as_bytes()).into_owned();
-            if let Some(s) = k.as_str().strip_prefix("x-oss-meta-") {
-                metadata.insert(s.into(), v.clone());
+            if ch == "objects:details"
+                && let Some(s) = k.as_str().strip_prefix("x-oss-meta-")
+            {
+                metadata.insert(s.into(), v);
+                continue;
             }
             headers.insert(k.to_string(), v);
         }
@@ -523,11 +530,14 @@ impl Cloud {
             }
             "objects:scan" => return scan(self.page(b, key, arg, 1000, false).await?, strv(&a[3])),
             "objects:createFolder" => {
-                self.send(self.request(
-                    "PUT",
-                    b,
-                    &format!("{}/", required(&a[1])?.trim_end_matches('/')),
-                )?)
+                let mut folder = required(&a[1])?.to_owned();
+                if !folder.ends_with('/') {
+                    folder.push('/');
+                }
+                self.send(
+                    self.request("PUT", b, &folder)?
+                        .h("x-oss-forbid-overwrite", "true"),
+                )
                 .await?;
             }
             "objects:remove" => {
@@ -610,24 +620,27 @@ impl Cloud {
                     .collect::<Result<Vec<_>>>()
                     .map(Value::Array);
             }
-            "objects:defaultDomain" => {
-                return Ok(self
-                    .request("GET", b, "")?
-                    .url()
-                    .split_once("://")
-                    .unwrap()
-                    .1
-                    .trim_end_matches('/')
-                    .split('/')
-                    .next()
-                    .unwrap()
-                    .into());
+            "objects:defaultBaseUrl" => {
+                return Ok(self.request("GET", b, "")?.url().into());
             }
             "objects:readText" => {
-                let response = self.send(self.request("GET", b, key)?).await?;
+                const LIMIT: usize = 5 * 1024 * 1024;
+                const TOO_LARGE: &str = "文本预览最大支持 5 MB，请下载后查看。";
+                let mut response = self.send(self.request("GET", b, required(&a[1])?)?).await?;
                 let tag = etag(&response)?;
-                let bytes = response.bytes().await.map_err(network)?;
-                return Ok(json!({"content":String::from_utf8_lossy(&bytes),"etag":tag}));
+                if response.content_length().is_some_and(|n| n > LIMIT as u64) {
+                    return Err(TOO_LARGE.into());
+                }
+                let mut bytes = Vec::new();
+                while let Some(chunk) = response.chunk().await.map_err(network)? {
+                    if chunk.len() > LIMIT - bytes.len() {
+                        return Err(TOO_LARGE.into());
+                    }
+                    bytes.extend_from_slice(&chunk);
+                }
+                let content = String::from_utf8(bytes)
+                    .map_err(|_| "文件不是有效的 UTF-8 文本，请下载后查看。")?;
+                return Ok(json!({"content":content,"etag":tag}));
             }
             "objects:imageDimensions" => {
                 let v: Value = self
@@ -654,6 +667,7 @@ impl Cloud {
                 self.send(
                     self.request("PUT", b, required(&a[1])?)?
                         .q("symlink", "")
+                        .h("x-oss-forbid-overwrite", "true")
                         .h("x-oss-symlink-target", encode(required(&a[2])?, true)),
                 )
                 .await?;

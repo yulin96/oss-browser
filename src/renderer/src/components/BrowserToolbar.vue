@@ -37,6 +37,7 @@ const {
   selectedNames,
   hasMoreObjects,
   searchText,
+  searchKeyword,
   searchingObjects,
   searchScannedCount,
   searchError,
@@ -90,7 +91,7 @@ const {
         )
       "
       :title="
-        hasMoreObjects && !searchText
+        hasMoreObjects && !searchKeyword
           ? t('选择范围为已加载的 {count} 项', { count: filteredObjects.length })
           : undefined
       "
@@ -150,7 +151,7 @@ const {
       <span v-if="totalCountsLoading">{{ t('正在统计全部对象…') }}</span>
       <span v-else-if="totalCountsError">{{ t('对象总数统计失败') }}</span>
       <span v-else>{{ t('{directories} 个文件夹，{files} 个文件', pageCounts) }}</span>
-      <span v-if="searchText" class="search-count-status">
+      <span v-if="searchKeyword" class="search-count-status">
         ·
         <template v-if="searchingObjects">
           {{ t('正在搜索，已扫描 {count} 个对象', { count: searchScannedCount }) }}

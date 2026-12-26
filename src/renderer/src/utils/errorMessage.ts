@@ -12,10 +12,12 @@ export function describeError(message: string): { summary: string; details?: str
     )
   ) {
     summary = t('身份验证失败，请检查 AccessKey 和 STS Token 后重新连接。')
+  } else if (/FileAlreadyExists|目标对象已存在，不能覆盖/.test(source)) {
+    summary = t('该名称已存在，请输入一个新名称。')
   } else if (/AccessDenied|Forbidden|NoPermission|Unauthorized/i.test(source)) {
     summary = t('当前凭证无权执行此操作，请检查权限或切换账号。')
   } else if (
-    /ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ERR_NETWORK|Failed to fetch|NetworkError|socket hang up/i.test(
+    /^网络请求失败|ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ERR_NETWORK|Failed to fetch|NetworkError|socket hang up/i.test(
       source
     )
   ) {
