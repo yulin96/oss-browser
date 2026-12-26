@@ -1,11 +1,10 @@
 cask "oss-browser" do
-  arch arm: "arm64", intel: "x64"
+  depends_on arch: :arm64
 
   version "0.6.2"
-  sha256 arm: "4fa56c4e4aa219dd4a70429c16ffe619c5514181fb23dfec4e6c93464edef52d",
-         intel: "8d243c14f580ee81ccc83466dedf7cec7114f830d17b8cff9b909a3db22ba239"
+  sha256 "4fa56c4e4aa219dd4a70429c16ffe619c5514181fb23dfec4e6c93464edef52d"
 
-  url "https://github.com/yulin96/oss-browser/releases/download/v#{version}/oss-browser-#{version}-#{arch}.dmg"
+  url "https://github.com/yulin96/oss-browser/releases/download/v#{version}/oss-browser-#{version}-arm64.dmg"
   name "OSS Browser"
   desc "Independent desktop client for Alibaba Cloud OSS"
   homepage "https://github.com/yulin96/oss-browser"

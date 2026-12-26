@@ -28,14 +28,12 @@ async function fixture(): Promise<{
   await mkdir(assets)
   await writeFile(template, await readFile('Casks/oss-browser.rb'))
   await writeFile(join(root, 'package.json'), JSON.stringify({ version }))
-  for (const arch of ['arm64', 'x64']) {
-    await writeFile(join(assets, `oss-browser-${version}-${arch}.dmg`), `${version}:${arch}`)
-  }
+  await writeFile(join(assets, `oss-browser-${version}-arm64.dmg`), `${version}:arm64`)
   return { root, template, assets, output: join(root, '.release/oss-browser.rb') }
 }
 
 describe('Homebrew release cask', () => {
-  it('runs the release CLI to pin the version and native DMG checksums while preserving installation steps', async () => {
+  it('runs the release CLI to pin the version and Apple Silicon DMG checksum while preserving installation steps', async () => {
     const { root, template, output } = await fixture()
     const original = await readFile(template, 'utf8')
     const result = spawnSync(process.execPath, [resolve('scripts/prepare-homebrew-cask.mts')], {
@@ -44,16 +42,12 @@ describe('Homebrew release cask', () => {
     })
     expect(result.status, result.stderr).toBe(0)
     const cask = await readFile(output, 'utf8')
+    const digest = createHash('sha256').update(`${version}:arm64`).digest('hex')
+    expect(cask).toContain('depends_on arch: :arm64')
     expect(cask).toContain('version "1.2.3"')
-    for (const [arch, key] of [
-      ['arm64', 'arm'],
-      ['x64', 'intel']
-    ]) {
-      const digest = createHash('sha256').update(`${version}:${arch}`).digest('hex')
-      expect(cask).toContain(`${key}: "${digest}"`)
-    }
+    expect(cask).toContain(`sha256 "${digest}"`)
     expect(cask).toContain(
-      'url "https://github.com/yulin96/oss-browser/releases/download/v#{version}/oss-browser-#{version}-#{arch}.dmg"'
+      'url "https://github.com/yulin96/oss-browser/releases/download/v#{version}/oss-browser-#{version}-arm64.dmg"'
     )
     expect(cask).not.toContain(':latest')
     expect(cask).not.toContain(':no_check')
@@ -72,9 +66,9 @@ describe('Homebrew release cask', () => {
     await expect(readFile(output)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
-  it('does not generate a cask when a native DMG is missing', async () => {
+  it('does not generate a cask when the Apple Silicon DMG is missing', async () => {
     const { template, assets, output } = await fixture()
-    await rm(join(assets, `oss-browser-${version}-x64.dmg`))
+    await rm(join(assets, `oss-browser-${version}-arm64.dmg`))
     await expect(prepareHomebrewCask(template, assets, version, output)).rejects.toMatchObject({
       code: 'ENOENT'
     })

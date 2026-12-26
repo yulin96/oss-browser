@@ -223,13 +223,8 @@ pub async fn handle(app: &AppHandle, ch: &str) -> Reply {
         "updates:download" if s["status"] == "available" => {
             let version = required(&s["version"])?;
             if s["manual"] == true {
-                let arch = if cfg!(target_arch = "aarch64") {
-                    "arm64"
-                } else {
-                    "x64"
-                };
-                let suffix = if cfg!(target_os = "macos") {
-                    format!("download/v{version}/oss-browser-{version}-{arch}.dmg")
+                let suffix = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+                    format!("download/v{version}/oss-browser-{version}-arm64.dmg")
                 } else {
                     format!("tag/v{version}")
                 };

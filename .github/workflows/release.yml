@@ -139,10 +139,6 @@ jobs:
           - name: macOS-arm64
             os: macos-15
             bundles: app,dmg
-          - name: macOS-x64
-            os: macos-15
-            target: x86_64-apple-darwin
-            bundles: app,dmg
           - name: Windows-x64
             os: windows-latest
             bundles: nsis
@@ -195,8 +191,6 @@ jobs:
 
       - name: Set up stable Rust
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
 
       - name: Finish installing Linux desktop dependencies
         if: runner.os == 'Linux'
@@ -228,12 +222,8 @@ jobs:
           else
             unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
           fi
-          target=()
-          if [[ -n "${{ matrix.target }}" ]]; then
-            target=(--target "${{ matrix.target }}")
-          fi
-          pnpm exec tauri build --bundles ${{ matrix.bundles }} "${target[@]}" "${config[@]}"
-          node scripts/release-assets.mjs collect "${target[@]}"
+          pnpm exec tauri build --bundles ${{ matrix.bundles }} "${config[@]}"
+          node scripts/release-assets.mjs collect
 
       - name: Upload packaged files
         uses: actions/upload-artifact@v4
@@ -277,8 +267,6 @@ jobs:
           PACKAGE_VERSION="$(node -p "require('./package.json').version")"
           cp -- "release-assets/oss-browser-${PACKAGE_VERSION}-arm64.dmg" \
             "release-assets/oss-browser-latest-arm64.dmg"
-          cp -- "release-assets/oss-browser-${PACKAGE_VERSION}-x64.dmg" \
-            "release-assets/oss-browser-latest-x64.dmg"
 
       - name: Prepare Homebrew cask
         run: node scripts/prepare-homebrew-cask.mts

@@ -27,7 +27,7 @@ brew tap yulin96/apps https://github.com/yulin96/oss-browser.git
 brew install --cask yulin96/apps/oss-browser
 ```
 
-The Cask selects the ARM64 or Intel package automatically, follows the latest GitHub Release, and
+The Cask installs the Apple Silicon (ARM64) package, follows the latest GitHub Release, and
 removes the quarantine attribute from the installed OSS Browser application.
 
 Update OSS Browser through Homebrew:
@@ -100,7 +100,6 @@ Tauri writes installers to `src-tauri/target/release/bundle`. The web output alo
 The workflow in [`.github/workflows/release.yml`](.github/workflows/release.yml) runs when a version tag matching `v*` is pushed. It builds:
 
 - macOS ARM64 DMG and ZIP for Apple Silicon
-- macOS x64 DMG and ZIP for Intel Macs
 - Windows x64 NSIS installer and portable ZIP archive
 - Linux x64 AppImage and DEB packages
 
@@ -145,14 +144,13 @@ sudo xattr -r -d com.apple.quarantine /Applications/OSS\ Browser.app
 
 The Homebrew Cask performs this quarantine removal for its own installation automatically.
 
-The Homebrew Cask pins a version, its versioned DMG downloads, and a SHA-256 checksum for each
-architecture. Ordinary `brew upgrade` can update the app without `--greedy-latest`. The release
-workflow computes checksums from the actual packages and, after the GitHub Release is public,
+The Homebrew Cask pins a version, its versioned Apple Silicon DMG download, and its SHA-256
+checksum. Ordinary `brew upgrade` can update the app without `--greedy-latest`. The release
+workflow computes the checksum from the actual package and, after the GitHub Release is public,
 automatically commits the updated `Casks/oss-browser.rb` to `main`. No manual Cask or script changes
 are needed for subsequent releases; pull the automated commit before starting local development.
 
-The workflow also keeps the stable `oss-browser-latest-arm64.dmg` and
-`oss-browser-latest-x64.dmg` aliases for users with the old Cask.
+The workflow also keeps the stable `oss-browser-latest-arm64.dmg` alias for users with the old Cask.
 
 ## Local Data and Permissions
 

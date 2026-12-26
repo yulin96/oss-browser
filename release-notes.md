@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 不再提供 macOS Intel (x64) 安装包，macOS 仅支持 Apple Silicon (ARM64)。
+
 ## v0.6.2
 
 - 修复检查更新受 GitHub API 匿名限流影响而失败的问题，并支持通过系统 SOCKS 代理检查更新与访问云服务。

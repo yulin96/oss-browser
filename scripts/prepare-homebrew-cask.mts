@@ -10,23 +10,17 @@ export async function prepareHomebrewCask(
   version: string,
   outputPath: string
 ): Promise<void> {
-  const checksums: string[] = []
-  for (const architecture of ['arm64', 'x64']) {
-    const hash = createHash('sha256')
-    for await (const chunk of createReadStream(
-      join(assetsDirectory, `oss-browser-${version}-${architecture}.dmg`)
-    )) {
-      hash.update(chunk)
-    }
-    checksums.push(hash.digest('hex'))
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(
+    join(assetsDirectory, `oss-browser-${version}-arm64.dmg`)
+  )) {
+    hash.update(chunk)
   }
+  const checksum = hash.digest('hex')
   const template = await readFile(templatePath, 'utf8')
-  const fields = /^ {2}version .*\r?\n {2}sha256 arm: ".*",\r?\n +intel: ".*"$/m
-  if (!fields.test(template)) throw new Error('Homebrew 配方缺少版本或架构校验值字段')
-  const cask = template.replace(
-    fields,
-    `  version "${version}"\n  sha256 arm: "${checksums[0]}",\n         intel: "${checksums[1]}"`
-  )
+  const fields = /^ {2}version .*\r?\n {2}sha256 ".*"$/m
+  if (!fields.test(template)) throw new Error('Homebrew 配方缺少版本或校验值字段')
+  const cask = template.replace(fields, `  version "${version}"\n  sha256 "${checksum}"`)
   await mkdir(dirname(outputPath), { recursive: true })
   await writeFile(outputPath, cask)
 }
