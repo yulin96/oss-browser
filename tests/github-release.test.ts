@@ -1,4 +1,4 @@
-import { manifest } from '../scripts/release-assets.mjs'
+import { manifest, resolveReleaseLayout } from '../scripts/release-assets.mjs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mkdtemp, writeFile, rm, readFile } from 'node:fs/promises'
@@ -43,17 +43,23 @@ describe('GitHub release configuration', () => {
     expect(workflow.permissions).toEqual({ contents: 'write' })
     const targets = workflow.jobs.build.strategy.matrix.include
     expect(
-      targets.map((job: { name: string; bundles: string }) => [job.name, job.bundles])
+      targets.map((job: { name: string; os: string; target?: string; bundles: string }) => [
+        job.name,
+        job.os,
+        job.target ?? null,
+        job.bundles
+      ])
     ).toEqual([
-      ['macOS-arm64', 'app,dmg'],
-      ['macOS-x64', 'app,dmg'],
-      ['Windows-x64', 'nsis'],
-      ['Linux-x64', 'appimage,deb']
+      ['macOS-arm64', 'macos-15', null, 'app,dmg'],
+      ['macOS-x64', 'macos-15', 'x86_64-apple-darwin', 'app,dmg'],
+      ['Windows-x64', 'windows-latest', null, 'nsis'],
+      ['Linux-x64', 'ubuntu-24.04', null, 'appimage,deb']
     ])
     const packaging = workflow.jobs.build.steps.find(
       (step: { name: string }) => step.name === 'Package native application'
     )
     expect(packaging.run).toContain('pnpm exec tauri build --bundles ${{ matrix.bundles }}')
+    expect(packaging.run).toContain('node scripts/release-assets.mjs collect "${target[@]}"')
     expect(workflow.jobs.release.needs).toEqual(['verify', 'build'])
     expect(
       workflow.jobs.verify.steps.some((step: { run?: string }) =>
@@ -86,5 +92,21 @@ describe('GitHub release configuration', () => {
     expect(publish.env).toEqual({ GH_TOKEN: '${{ github.token }}' })
     expect(publish.run).toContain('--draft\n')
     expect(publish.run).toContain('--draft=false')
+  })
+
+  it('resolves target-specific release paths and architecture names for cross-compilation', () => {
+    expect(resolveReleaseLayout(undefined, 'arm64')).toEqual({
+      releaseDir: 'src-tauri/target/release',
+      arch: 'arm64'
+    })
+    expect(resolveReleaseLayout('x86_64-apple-darwin', 'arm64')).toEqual({
+      releaseDir: join('src-tauri/target', 'x86_64-apple-darwin', 'release'),
+      arch: 'x64'
+    })
+    expect(resolveReleaseLayout('aarch64-apple-darwin', 'x64')).toEqual({
+      releaseDir: join('src-tauri/target', 'aarch64-apple-darwin', 'release'),
+      arch: 'arm64'
+    })
+    expect(() => resolveReleaseLayout('riscv64-unknown-linux-gnu', 'x64')).toThrow()
   })
 })
