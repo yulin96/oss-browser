@@ -51,10 +51,9 @@ impl Service {
         let http = client()?;
         if !cfg!(debug_assertions) {
             let handle = app.clone();
-            let h = http.clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-                let _ = updates::handle(&handle, &h, "updates:check").await;
+                let _ = updates::handle(&handle, "updates:check").await;
             });
         }
         Ok(Self {
@@ -172,7 +171,7 @@ impl Service {
                 return Ok(Value::Null);
             }
             s if s.starts_with("updates:") => {
-                return updates::handle(&self.app, &self.http, ch).await;
+                return updates::handle(&self.app, ch).await;
             }
             _ => {}
         }
