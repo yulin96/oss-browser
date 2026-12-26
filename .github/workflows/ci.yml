@@ -97,8 +97,37 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Resolve Playwright version
+        id: playwright_version
+        shell: bash
+        run: echo "version=$(node -p "require('./node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Chromium
+        id: chromium_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-shell-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright_version.outputs.version }}
+
       - name: Install Chromium
-        run: pnpm exec playwright install --with-deps --only-shell chromium
+        if: steps.chromium_cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --only-shell chromium
+
+      - name: Save Chromium
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.chromium_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.chromium_cache.outputs.cache-primary-key }}
+
+      - name: Install missing Chromium system dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          browser="$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)"
+          if [ -z "$browser" ] || ldd "$browser" | grep -q 'not found'; then
+            pnpm exec playwright install-deps chromium
+          fi
 
       - name: Test renderer interactions
         run: pnpm test:renderer
@@ -112,10 +141,23 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v6
 
-      - name: Install Linux desktop dependencies
+      - name: Start installing Linux desktop dependencies
+        if: runner.os == 'Linux'
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev patchelf
+          (
+            set +e
+            update() {
+              sudo apt-get update \
+                -o Acquire::Languages=none \
+                -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false \
+                -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false
+            }
+            { update || { sleep 5 && update; } || { sleep 10 && update; }; } &&
+              sudo apt-get install -y --no-install-recommends \
+                libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev
+            echo "$?" > "$RUNNER_TEMP/apt-status"
+          ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
 
       - name: Set up stable Rust
         uses: dtolnay/rust-toolchain@stable
@@ -127,6 +169,21 @@ jobs:
           prefix-key: v0-rust-check
           add-job-id-key: false
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: Finish installing Linux desktop dependencies
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          for _ in $(seq 280); do
+            test -s "$RUNNER_TEMP/apt-status" && break
+            sleep 1
+          done
+          echo "::group::apt-get output"
+          cat "$RUNNER_TEMP/apt.log"
+          echo "::endgroup::"
+          test -s "$RUNNER_TEMP/apt-status" || { echo "::error::apt-get did not finish in 280s"; exit 1; }
+          exit "$(cat "$RUNNER_TEMP/apt-status")"
 
       - name: Check Tauri host
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
