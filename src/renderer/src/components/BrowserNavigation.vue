@@ -120,10 +120,7 @@ const {
         spellcheck="false"
         @keydown.enter="goToAddress()"
       />
-      <div
-        v-if="currentBucket?.region"
-        class="ml-1 flex select-none items-center border-l border-solid border-(--border) px-2.5 font-mono text-[11px] text-muted-foreground"
-      >
+      <div v-if="currentBucket?.region" class="address-region">
         {{ currentBucket.region }}
       </div>
       <BucketStorageStat :controller="controller" />

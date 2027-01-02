@@ -57,6 +57,7 @@ const {
     :locale="locale"
     :account-label="auth.alias?.trim() || auth.accessKeyId"
     :transfer-count="transferSummaries.upload.total + transferSummaries.download.total"
+    :transfers-open="showTransfers"
     :update-status="updateState.status"
     @locale-change="setLocale($event as AppLocale)"
     @favorites="modal = 'favorites'"

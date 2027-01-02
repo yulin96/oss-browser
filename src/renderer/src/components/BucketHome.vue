@@ -39,8 +39,9 @@ const emit = defineEmits<{
 <template>
   <section class="bucket-home">
     <div class="bucket-home-head">
-      <div>
+      <div class="bucket-home-title">
         <h1>{{ t('选择 Bucket') }}</h1>
+        <span v-if="buckets.length" class="bucket-home-count">{{ buckets.length }}</span>
       </div>
       <div class="bucket-home-actions">
         <div class="search-wrap">
@@ -67,14 +68,14 @@ const emit = defineEmits<{
         @contextmenu="emit('openMenu', $event, bucket)"
       >
         <div class="bucket-card-icon">
-          <LucideIcon name="bucket" :icon-node="bucketIcon" :size="26" />
+          <LucideIcon name="bucket" :icon-node="bucketIcon" :size="22" />
         </div>
         <div class="bucket-card-info">
           <strong>{{ bucket.name }}</strong>
-          <span
-            >{{ bucket.region || t('自定义 Endpoint') }} ·
-            {{ storageClassLabel(bucket.storageClass) }}</span
-          >
+          <div class="bucket-card-meta">
+            <span class="bucket-card-region">{{ bucket.region || t('自定义 Endpoint') }}</span>
+            <span class="bucket-card-storage">{{ storageClassLabel(bucket.storageClass) }}</span>
+          </div>
         </div>
         <div class="bucket-card-actions">
           <AppTooltip :label="t('更多')"

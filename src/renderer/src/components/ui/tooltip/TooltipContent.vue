@@ -29,7 +29,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
       v-bind="{ ...forwarded, ...$attrs }"
       :class="
         cn(
-          'animate-in fade-in-0 zoom-in-95 duration-150 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:duration-75 motion-reduce:animate-none z-[1200] w-fit rounded-md bg-[#4b5563] px-3 py-1.5 text-xs text-balance text-white',
+          'animate-in fade-in-0 zoom-in-95 duration-150 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:duration-75 motion-reduce:animate-none z-[1200] w-fit rounded-[7px] bg-[#161e2b] px-2.5 py-1 text-[11.5px] font-medium text-balance text-white shadow-md dark:border dark:border-white/10 dark:bg-[#232f42]',
           props.class
         )
       "
@@ -37,7 +37,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
       <slot />
 
       <TooltipArrow
-        class="size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-xs bg-[#4b5563] fill-[#4b5563]"
+        class="size-2 translate-y-[calc(-50%_-_1px)] rotate-45 rounded-[2px] bg-[#161e2b] fill-[#161e2b] dark:bg-[#232f42] dark:fill-[#232f42]"
       />
     </TooltipContent>
   </TooltipPortal>

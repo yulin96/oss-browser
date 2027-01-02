@@ -177,15 +177,16 @@ function handleKeydown(event: KeyboardEvent): void {
           <i :style="{ width: `${activeTransferSummary.progress * 100}%` }" />
         </div>
       </div>
-      <div v-if="!visibleTransfers.length" class="transfer-empty">
-        {{ t('暂无传输任务') }}
-      </div>
-      <div
-        v-for="transfer in visibleTransfers"
-        :key="transfer.id"
-        class="transfer-item"
-        :class="`is-${transfer.status}`"
-      >
+      <div class="transfer-list-scroll">
+        <div v-if="!visibleTransfers.length" class="transfer-empty">
+          {{ t('暂无传输任务') }}
+        </div>
+        <div
+          v-for="transfer in visibleTransfers"
+          :key="transfer.id"
+          class="transfer-item"
+          :class="`is-${transfer.status}`"
+        >
         <div class="transfer-line">
           <span
             ><Upload v-if="transfer.direction === 'upload'" :size="14" /><Download
@@ -228,6 +229,7 @@ function handleKeydown(event: KeyboardEvent): void {
         </div>
         <div class="progress"><i :style="{ width: `${transfer.progress * 100}%` }" /></div>
         <ErrorMessage v-if="transfer.error" class="transfer-error" :message="transfer.error" />
+      </div>
       </div>
     </aside>
   </div>

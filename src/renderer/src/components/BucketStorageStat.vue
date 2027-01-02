@@ -72,7 +72,12 @@ function toggle(): void {
   >
     <AppTooltip :label="t('查看存储统计')">
       <div
-        class="flex h-full min-w-[96px] cursor-pointer select-none items-center justify-center gap-1.5 rounded-r-[7px] px-2.5 text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-(--surface-hover) hover:text-(--text)"
+        class="flex h-full min-w-[96px] cursor-pointer select-none items-center justify-center gap-1.5 rounded-r-[8px] px-2.5 text-[11px] font-medium tabular-nums transition-colors"
+        :class="
+          open
+            ? 'bg-(--primary-soft) text-(--primary)'
+            : 'text-muted-foreground hover:bg-(--surface-hover) hover:text-(--text)'
+        "
         role="button"
         tabindex="0"
         :aria-expanded="open"
@@ -93,14 +98,11 @@ function toggle(): void {
     </AppTooltip>
 
     <Transition name="context-menu">
-      <div
-        v-if="open"
-        class="absolute top-[calc(100%+8px)] right-0 z-[120] w-[360px] origin-top-right overflow-hidden rounded-xl border border-solid border-(--border) bg-(--surface) text-xs text-(--text) shadow-[var(--shadow)]"
-      >
+      <div v-if="open" class="storage-stat-popover">
         <div
-          class="flex items-center justify-between border-b border-solid border-(--border) px-4 py-3"
+          class="flex items-center justify-between border-b border-solid border-(--border-subtle) px-4 py-3"
         >
-          <strong class="text-[13px]">{{ t('Bucket 存储统计') }}</strong>
+          <strong class="text-[13px] font-semibold">{{ t('Bucket 存储统计') }}</strong>
           <span class="text-[11px] text-muted-foreground">{{ t('实际存储量') }}</span>
         </div>
 
@@ -128,23 +130,23 @@ function toggle(): void {
         </div>
         <template v-else-if="bucketStorageStat">
           <div class="grid grid-cols-2 gap-2 p-3">
-            <div class="rounded-lg bg-(--background) px-3 py-2.5">
+            <div class="rounded-lg bg-(--surface-subtle) px-3 py-2.5">
               <span class="block text-[11px] text-muted-foreground">{{ t('总存储量') }}</span>
-              <strong class="mt-1 block text-sm">{{
+              <strong class="mt-1 block text-sm tabular-nums">{{
                 formatStorage(bucketStorageStat.storage)
               }}</strong>
             </div>
-            <div class="rounded-lg bg-(--background) px-3 py-2.5">
+            <div class="rounded-lg bg-(--surface-subtle) px-3 py-2.5">
               <span class="block text-[11px] text-muted-foreground">{{ t('对象总数') }}</span>
-              <strong class="mt-1 block text-sm">{{
+              <strong class="mt-1 block text-sm tabular-nums">{{
                 formatCount(bucketStorageStat.objectCount)
               }}</strong>
             </div>
           </div>
 
-          <div class="mx-3 mb-3 overflow-hidden rounded-lg border border-solid border-(--border)">
+          <div class="mx-3 mb-3 overflow-hidden rounded-lg bg-(--surface-subtle)">
             <div
-              class="grid grid-cols-[minmax(0,1fr)_86px_70px] gap-2 bg-(--background) px-3 py-2 text-[11px] text-muted-foreground"
+              class="grid grid-cols-[minmax(0,1fr)_86px_70px] gap-2 px-3 py-2 text-[11px] font-medium text-muted-foreground"
             >
               <span>{{ t('存储类型') }}</span>
               <span class="text-right">{{ t('容量') }}</span>
@@ -153,18 +155,20 @@ function toggle(): void {
             <div
               v-for="item in storageTypes"
               :key="item.label"
-              class="grid grid-cols-[minmax(0,1fr)_86px_70px] gap-2 border-t border-solid border-(--border) px-3 py-2.5"
+              class="grid grid-cols-[minmax(0,1fr)_86px_70px] gap-2 border-t border-solid border-(--border-subtle) px-3 py-2"
             >
               <span class="truncate font-medium">{{ item.label }}</span>
-              <span class="text-right font-mono text-[11px]">{{
+              <span class="text-right font-mono text-[11px] tabular-nums">{{
                 formatStorage(item.storage)
               }}</span>
-              <span class="text-right font-mono text-[11px]">{{ formatCount(item.count) }}</span>
+              <span class="text-right font-mono text-[11px] tabular-nums">{{
+                formatCount(item.count)
+              }}</span>
             </div>
           </div>
 
           <div
-            class="border-t border-solid border-(--border) px-4 py-2.5 text-[11px] text-muted-foreground"
+            class="border-t border-solid border-(--border-subtle) px-4 py-2.5 text-[11px] tabular-nums text-muted-foreground"
           >
             {{ t('统计数据时间') }}：{{ formatStatTime(bucketStorageStat.lastModifiedTime) }}
           </div>

@@ -294,7 +294,7 @@ const {
       <ModalShell
         v-if="showProfilesModal"
         :title="t('已保存账号')"
-        width="540px"
+        size="large"
         @close="showProfilesModal = false"
       >
         <div v-if="!savedProfiles.length" class="modal-empty">{{ t('暂无已保存账号') }}</div>

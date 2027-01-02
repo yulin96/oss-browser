@@ -28,7 +28,10 @@ const {
 </script>
 
 <template>
-  <main class="app-shell" :class="{ 'has-window-titlebar': !loggedIn }">
+  <main
+    class="app-shell"
+    :class="{ 'has-window-titlebar': !loggedIn, 'is-frameless': platform !== 'darwin' }"
+  >
     <WindowTitleBar v-if="!loggedIn" :platform="platform" />
     <div v-if="anyPending" class="loading-bar" />
     <Transition name="toast">

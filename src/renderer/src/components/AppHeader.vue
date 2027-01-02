@@ -22,6 +22,7 @@ defineProps<{
   locale: string
   accountLabel: string
   transferCount: number
+  transfersOpen?: boolean
   updateStatus: UpdateStatus
 }>()
 
@@ -108,11 +109,12 @@ function changeLocale(event: Event): void {
       <div
         v-keyboard-click
         class="transfer-trigger transfer-panel-trigger"
+        :class="{ 'is-active': transfersOpen }"
         role="button"
         tabindex="0"
         @click="emit('transfers')"
       >
-        <ListTodo :size="16" /> {{ t('传输任务') }}
+        <ListTodo :size="15" /> {{ t('传输任务') }}
         <span v-if="transferCount" class="transfer-count-badge t-badge" data-open="true">
           <span class="badge t-badge-dot">{{ transferCount }}</span>
         </span>
@@ -124,8 +126,9 @@ function changeLocale(event: Event): void {
         tabindex="0"
         @click="emit('settings')"
       >
-        <Settings :size="16" /> {{ t('设置') }}
+        <Settings :size="15" /> {{ t('设置') }}
       </div>
+      <div class="top-chrome-divider" aria-hidden="true" />
       <div
         v-keyboard-click
         class="account-action"
@@ -134,8 +137,8 @@ function changeLocale(event: Event): void {
         tabindex="0"
         @click="emit('logout')"
       >
-        <UserRound :size="16" /><span>{{ accountLabel }}</span
-        ><LogOut :size="16" />
+        <UserRound :size="15" /><span>{{ accountLabel }}</span
+        ><LogOut :size="14" />
       </div>
     </div>
     <WindowControls :platform="platform" />

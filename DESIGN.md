@@ -1,38 +1,39 @@
 ---
 name: OSS Browser
-description: A modern, secure, and Apple Silicon optimized desktop client for Alibaba Cloud OSS
+description: A modern, cross-platform desktop client for Alibaba Cloud OSS with floating spatial craft
 colors:
-  primary: "#1677ff"
-  primary-dark: "#4c9aff"
-  danger: "#e5484d"
-  danger-dark: "#ff7377"
-  text-light: "#182230"
-  text-dark: "#e7edf6"
-  muted-light: "#65758b"
-  muted-dark: "#96a5b8"
-  border-light: "#e5eaf0"
-  border-dark: "#2c394a"
-  bg-light: "#f6f8fb"
-  bg-dark: "#0f1722"
+  primary: "#1668e3"
+  primary-dark: "#4d94ff"
+  danger: "#d93840"
+  danger-dark: "#f87171"
+  text-light: "#121926"
+  text-dark: "#edf2f8"
+  muted-light: "#607086"
+  muted-dark: "#8b9bb3"
+  border-light: "#e2e8f0"
+  border-dark: "#253042"
+  canvas-light: "#edf0f5"
+  canvas-dark: "#0c1017"
   surface-light: "#ffffff"
-  surface-dark: "#17212f"
+  surface-dark: "#131a25"
 typography:
   display:
-    fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif"
+    fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif"
     fontSize: "15px"
     fontWeight: 650
   body:
-    fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif"
+    fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif"
     fontSize: "13px"
-    fontWeight: 500
+    fontWeight: 450
   label:
-    fontFamily: "'SFMono-Regular', Consolas, monospace"
+    fontFamily: "'SF Mono', 'JetBrains Mono', 'Cascadia Code', ui-monospace, 'SFMono-Regular', Consolas, monospace"
     fontSize: "12px"
     fontWeight: 400
 rounded:
   sm: "6px"
   md: "8px"
   lg: "10px"
+  sheet: "12px"
 spacing:
   xs: "4px"
   sm: "8px"
@@ -41,102 +42,76 @@ spacing:
 components:
   button-default:
     backgroundColor: "#ffffff"
-    textColor: "#36465b"
+    textColor: "#1f2b3d"
     rounded: "{rounded.md}"
-    padding: "0 14px"
-    height: "36px"
+    padding: "0 12px"
+    height: "34px"
   button-primary:
     backgroundColor: "{colors.primary}"
     textColor: "#ffffff"
     rounded: "{rounded.md}"
-    padding: "0 14px"
-    height: "36px"
+    padding: "0 12px"
+    height: "34px"
 ---
 
 # Design System: OSS Browser
 
 ## 1. Overview
 
-**Creative North Star: "The Precision Vault"**
+**Creative North Star: "Precision Floating Vault"**
 
-OSS Browser 作为一个专业且安全的云存储客户端，其设计语言秉持“精密金库”的理念。这代表着工具感、坚固性、高安全度与精细的工业化质感。界面风格极致纯净、无任何多余装饰，避免渐变文本或过大圆角等花哨设计，让用户的注意力聚焦于数据管理与安全传输上。
-
-整个系统的视觉呈现精致而克制。背景主要以淡雅低饱和度的灰色（浅色模式）或深邃纯正的暗灰蓝（深色模式）为主，交互容器通过细微的边框与柔和的色彩断层（Tonal Layering）区分层级，营造出专业、可靠、井然有序的生产力工具环境。
+OSS Browser 面向开发与运维人员，在 macOS 与 Windows 上提供统一、克制且具备现代桌面空间感的对象存储管理体验。界面以低饱和度的中性窗体画布（Window Canvas）承载内嵌悬浮主工作区（Floating Workspace Sheet），并将传输面板、上下文菜单、存储统计、弹窗和提示统一为通透的磨砂悬浮层（Floating Frosted Panels），让空间层级自然清晰，工具本身安静退居数据与操作之后。
 
 **Key Characteristics:**
-- **极端克制 (Restrained)**：除了主蓝色（Aliyun Blue）作为操作强调外，界面其余区域由灰度及中性冷色调主导。
-- **高密度 (High Density)**：提供直观紧凑的信息布局，方便开发与运维人员在大列表、多文件时获得高信息通量。
-- **状态高保真 (High Fidelity States)**：所有组件都具有精准的悬停、聚焦、激活及禁用状态反馈。
+- **悬浮空间层级 (Floating Spatial Layering)**：窗体框架与工作区通过柔和的色调差与悬浮圆角区隔；浮层面板使用磨砂透底、细微顶部高光与柔和双层阴影建立明确景深。
+- **跨平台原生感 (macOS + Windows Native Craft)**：标题栏自适应浅色/深色主题，macOS 贴合原生交通灯留白，Windows 配备精准的 Fluent 窗口控制与无边框外框描边，字体栈原生适配两套系统。
+- **克制高效 (Restrained Operate Mode)**：主蓝色仅用于核心操作、选中与聚焦状态；数据与路径采用等宽或等宽数字（`tabular-nums`）提升扫视效率。
 
 ## 2. Colors
 
-整个调色板分为浅色（Light）与深色（Dark）两套主题，依据系统的 `data-theme` 属性动态切换。
+通过 `data-theme` 与 `color-scheme` 协同驱动完整的浅色与深色语义 Token：
 
 ### Primary
-- **Aliyun Blue** (浅色: `#1677ff` / 深色: `#4c9aff`)：核心主动作色，用于主要按钮、进度条及选中高亮状态。
+- **Precision Cobalt**（浅色 `#1668e3` / 深色 `#4d94ff`）：主按钮、选中状态、聚焦环与传输进度强调色，单屏占比严格控制。
 
-### Neutral
-- **Background** (浅色: `#f6f8fb` / 深色: `#0f1722`)：全局底层背景色，带有微妙的蓝灰色相。
-- **Surface** (浅色: `#ffffff` / 深色: `#17212f`)：容器、卡片及弹窗背景色。
-- **Text** (浅色: `#182230` / 深色: `#e7edf6`)：主要正文、标题色，确保高对比度和极佳的可读性。
-- **Muted** (浅色: `#65758b` / 深色: `#96a5b8`)：次要说明文本、占位符色。
-- **Border** (浅色: `#e5eaf0` / 深色: `#2c394a`)：分隔线与边框色，轻薄而清晰。
+### Neutral & Spatial Surfaces
+- **Canvas**（浅色 `#edf0f5` / 深色 `#0c1017`）：顶栏与窗口外框底层画布。
+- **Surface**（浅色 `#ffffff` / 深色 `#131a25`）：主工作区悬浮面板、卡片与表单表面。
+- **Surface Subtle**（浅色 `#f5f7fa` / 深色 `#182130`）：地址栏底槽、分段控件底槽、表头与信息区块。
+- **Floating Surface**（浅色 `rgba(255, 255, 255, 0.9)` / 深色 `rgba(21, 29, 42, 0.88)` + `backdrop-filter: blur(20px) saturate(160%)`）：传输悬浮面板、弹出菜单、存储统计浮窗与提示条。
+- **Ink**（主文本 `#121926` / `#edf2f8`，次要文本 `#425268` / `#b4c2d5`，弱化文本 `#607086` / `#8b9bb3`）：全量满足 WCAG AA 对比度。
 
 ### Named Rules
-**The One Accent Rule.** 主蓝色调（Primary）在单个界面中的占比不得超过 10%。其稀缺性正是为了引导用户的核心视线。
+- **The One Accent Rule**：主蓝色在单视图占比不超过 10%，仅服务于核心操作、焦点和选中反馈。
+- **Declare Elevation Once**：静止平面容器使用柔和色调差与 1px 细边框；仅在悬浮面板、弹窗、浮层菜单和悬停交互时启用多层次阴影。
 
 ## 3. Typography
 
-**Display Font:** Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif
-**Body Font:** Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif
-**Label/Mono Font:** 'SFMono-Regular', Consolas, monospace
-
-### Hierarchy
-- **Display** (SemiBold (650), `15px`, `1.4`)：用于顶部标题栏、页头以及弹窗主标题。
-- **Headline** (SemiBold (600), `14px`, `1.4`)：用于区域标题、表单分组标题。
-- **Body** (Medium (500), `13px`, `1.4`)：用于默认正文、表格内容、文件详情等。最大行宽限制在 75ch 以内。
-- **Label** (Regular (400), `12px`, `normal`)：用于路径导航、状态标签、次要说明。
-- **Code/Mono** (Regular (400), `12px`, `normal`)：用于存储桶名称、OSS 路径、文件大小、AccessKey ID 等技术元数据。
+- **UI Sans**：`'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif`
+- **Technical Mono**：`'SF Mono', 'JetBrains Mono', 'Cascadia Code', ui-monospace, 'SFMono-Regular', Consolas, monospace`，仅用于 OSS 路径、Bucket 标识、AccessKey ID、HTTP 头及分辨率等技术文本。
+- **Tabular Numerals**：所有文件大小、对象数量、百分比、配额与时间戳统一开启 `font-variant-numeric: tabular-nums`。
 
 ## 4. Elevation
 
-本系统遵循 **Flat-By-Default** 与 **Tonal Layering** 哲学，原则上不使用常驻的深重阴影，主要通过不同容器背景色（如 Surface 对比 Background）和细微边框来表达空间层级。
+- **Floating Workspace Sheet**：浅色 `0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 20px rgba(15, 23, 42, 0.04)`；深色 `0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 8px 28px rgba(0, 0, 0, 0.36)`。
+- **Floating Popover / Menu / Transfer Panel**：浅色 `0 12px 32px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06)`；深色 `0 16px 42px rgba(0, 0, 0, 0.52), 0 2px 8px rgba(0, 0, 0, 0.28)`。
+- **Modal Sheet**：带 `backdrop-filter: blur(6px)` 遮罩与深景阴影。
 
-### Shadow Vocabulary
-- **Interactive Shadow** (浅色: `0 16px 50px rgba(31, 47, 70, 0.12)` / 深色: `0 18px 55px rgba(0, 0, 0, 0.42)`)：仅在弹窗、Toast 或浮动菜单（More Menu）展开时使用，用以衬托浮空层级。
+## 5. Components & Interaction
 
-### Named Rules
-**The Rested Flat Rule.** 所有卡片、容器、输入框在静止状态（Rest）下必须平贴于背景上，不得带有装饰性阴影。阴影仅在悬停（Hover）或处于浮空层（Modal/Dialog）时以状态反馈形式出现。
-
-## 5. Components
-
-### Buttons
-- **Shape:** 中度圆角 (8px radius)
-- **Primary:** 背景 `#1677ff`，文字 `#ffffff`，悬停时为 `#0869e8`。
-- **Default:** 背景 `#ffffff`，边框 `#e5eaf0`，文字 `#36465b`，悬停时边框 `#b8c5d6`，背景 `#f8fafc`。
-- **Danger:** 背景 `#fff8f8`，边框 `#ffd7d8`，文字 `#e5484d`，悬停时边框 `#ffd7d8`，背景 `#fff1f1`。
-- **Ghost:** 背景透明，边框透明，悬停时背景带有微妙淡灰。
-- **Interaction:** 所有按钮均由 `div` 元素构建，并包含高保真的 `:active`（点击微缩）和 `:focus-visible`（聚焦环）处理。
-
-### Cards / Containers
-- **Corner Style:** 容器大圆角 (10px radius)
-- **Background:** 浅色主题使用 `#ffffff`，深色主题使用 `#17212f`。
-- **Border:** 1px 实线，颜色为 var(--border)。
-
-### Inputs / Fields
-- **Style:** 输入框容器（wrapper div）具有 1px border (`#e5eaf0`/`#2c394a`)，圆角 8px，背景为 `#ffffff`/`#17212f`。内层原生的 `<input>` 移除默认边框、背景及轮廓。
-- **Focus:** 当内层 input 获得焦点时，外层容器 border 变为主蓝色，并呈现 2px 蓝色的 Focus Ring 外圈。
-- **Error:** 外层容器 border 变为红色 (`#e5484d`)，背景变为淡粉色相。
+- **Buttons**：统一使用 `div`-based `AppButton` 封装，支持键盘激活、聚焦环（`:focus-visible`）和按压微缩（`scale(0.975)`）。
+- **Inputs**：边框与底色位于外层容器（`.input-wrap`、`.select-wrap`、`.search-wrap`、`.address-wrap`、`.textarea-wrap`），内层原生控件透明无框；聚焦时平滑切换为清晰蓝色聚焦环。
+- **Floating Panels**：传输面板、上下文菜单、工具栏下拉与存储统计浮窗统一采用磨砂背景、圆角与平滑弹性入场，支持 `prefers-reduced-motion`。
+- **Large Modals**：收藏夹、已保存账号和设置统一使用相同的大弹窗尺寸（`820×640` 响应上限）。
 
 ## 6. Do's and Don'ts
 
 ### Do:
-- **Do** 仅通过 `ProfileStore` 和 系统密钥环 存储密钥，并在前端凭证展示区域进行脱敏处理。
-- **Do** 强制实现按钮的 `div` 容器封装，并通过 `@keydown.enter` 处理键盘事件支持。
-- **Do** 给所有仅含图标的动作按钮加上 `Icon Tooltips`。
+- **Do** 通过 `ProfileStore` 和系统密钥环安全保存凭证，前端仅做脱敏展示。
+- **Do** 保持文件区全屏无常驻侧边栏，保留顶部路径输入与完整导航动作。
+- **Do** 所有纯图标按钮提供 Tooltip，所有菜单项配备统一尺寸图标。
 
 ### Don't:
-- **Don't** 使用超过 1px 宽度的侧边单栏彩色高亮线（如 card 的 border-left 装饰线）。
-- **Don't** 使用渐变文字（background-clip: text），所有标题和文字均应使用纯色。
-- **Don't** 在卡片、输入框上同时使用 `border` 和大于 16px 模糊半径的 `box-shadow` 作为默认装饰（鬼影卡片模式）。
-- **Don't** 对卡片、弹窗使用大于 12px (0.75rem) 的圆角，大圆角破坏“精密金库”的工具质感。
+- **Don't** 使用渐变文字、彩色单侧装饰边条或装饰性大图/发光特效。
+- **Don't** 对卡片和输入控件滥用大圆角（主容器最大 `12px`）或嵌套多层边框。
+- **Don't** 在非技术文案中滥用等宽字体或全大写标签。

@@ -1,76 +1,106 @@
 :root {
   font-family:
-    Inter,
+    'Inter',
     -apple-system,
     BlinkMacSystemFont,
     'SF Pro Text',
+    'Segoe UI Variable Text',
     'Segoe UI',
+    'PingFang SC',
+    'Microsoft YaHei UI',
+    system-ui,
     sans-serif;
-  color: #182230;
-  background: #f6f8fb;
+  --font-sans:
+    'Inter',
+    -apple-system,
+    BlinkMacSystemFont,
+    'SF Pro Text',
+    'Segoe UI Variable Text',
+    'Segoe UI',
+    'PingFang SC',
+    'Microsoft YaHei UI',
+    system-ui,
+    sans-serif;
+  --font-mono:
+    'SF Mono',
+    'JetBrains Mono',
+    'Cascadia Code',
+    ui-monospace,
+    'SFMono-Regular',
+    Consolas,
+    monospace;
+
+  color-scheme: light;
+  color: var(--text);
+  background: var(--canvas);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 
-  /* Motion scale */
-  --duration-micro: 80ms;
+  /* Motion scale — Operate mode: crisp, responsive, non-intrusive */
+  --duration-micro: 90ms;
   --duration-quick: 150ms;
-  --duration-fast: 250ms;
-  --duration-medium: 350ms;
-  --duration-slow: 400ms;
+  --duration-fast: 220ms;
+  --duration-medium: 280ms;
+  --duration-slow: 340ms;
   --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-in-out: ease-in-out;
-  --ease-out: ease-out;
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-linear: linear;
 
   /* Modal open / close */
-  --modal-open-dur: 250ms;
-  --modal-close-dur: 150ms;
-  --modal-scale: 0.96;
-  --modal-scale-close: 0.96;
+  --modal-open-dur: 220ms;
+  --modal-close-dur: 140ms;
+  --modal-scale: 0.965;
+  --modal-scale-close: 0.975;
   --modal-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* Panel reveal */
-  --panel-open-dur: 400ms;
-  --panel-close-dur: 350ms;
-  --panel-translate-y: 24px;
-  --panel-blur: 2px;
+  /* Floating panel reveal */
+  --panel-open-dur: 280ms;
+  --panel-close-dur: 200ms;
+  --panel-translate-y: 14px;
+  --panel-blur: 3px;
   --panel-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* Menu dropdown */
-  --dropdown-open-dur: var(--duration-fast);
-  --dropdown-close-dur: var(--duration-quick);
-  --dropdown-pre-scale: 0.97;
-  --dropdown-closing-scale: 0.99;
+  /* Menu / popover dropdown */
+  --dropdown-open-dur: 170ms;
+  --dropdown-close-dur: 120ms;
+  --dropdown-pre-scale: 0.965;
+  --dropdown-closing-scale: 0.985;
   --dropdown-ease: var(--ease-smooth-out);
 
-  /* Sliding tabs */
-  --tabs-dur: var(--duration-fast);
+  /* Sliding segmented tabs */
+  --tabs-dur: 210ms;
   --tabs-ease: var(--ease-smooth-out);
 
   /* Content reveal */
-  --reveal-dur: var(--duration-quick);
+  --reveal-dur: 140ms;
   --reveal-blur: 2px;
   --reveal-ease: var(--ease-in-out);
 
   /* Notification badge */
-  --badge-slide-dur: 260ms;
-  --badge-pop-dur: 500ms;
-  --badge-fade-dur: 400ms;
-  --badge-offset-x: -8.2px;
-  --badge-offset-y: 12.4px;
+  --badge-slide-dur: 240ms;
+  --badge-pop-dur: 420ms;
+  --badge-fade-dur: 320ms;
+  --badge-offset-x: -6px;
+  --badge-offset-y: 8px;
   --badge-blur: 2px;
   --badge-slide-ease: var(--ease-smooth-out);
-  --badge-pop-ease: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --badge-pop-ease: var(--ease-smooth-out);
 
-  /* Login error */
-  --shake-distance: 6px;
-  --shake-overshoot: 4px;
+  /* Login error shake */
+  --shake-distance: 5px;
+  --shake-overshoot: 3px;
   --shake-ease: var(--ease-smooth-out);
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
+
 html,
 body,
 #app {
@@ -78,16 +108,34 @@ body,
   height: 100%;
   margin: 0;
   overflow: hidden;
+  background: var(--canvas);
+  color: var(--text);
 }
+
 body {
+  font-size: 13px;
+  line-height: 1.45;
   user-select: none;
 }
+
 input,
 select,
 textarea {
   font: inherit;
   color: inherit;
+  caret-color: var(--primary);
 }
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--placeholder);
+}
+
+::selection {
+  background: var(--selection-bg);
+  color: var(--selection-text);
+}
+
 input[type='checkbox'] {
-  accent-color: #1677ff;
+  accent-color: var(--primary);
 }

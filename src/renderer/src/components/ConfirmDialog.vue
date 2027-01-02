@@ -35,20 +35,24 @@ const emit = defineEmits<{
 <template>
   <AlertDialog :open="open" @update:open="emit('update:open', $event)">
     <AlertDialogContent
-      class="border-(--border) bg-(--surface) text-foreground"
+      class="border-(--floating-border) bg-(--surface) text-foreground shadow-[var(--floating-highlight),var(--shadow)]"
       @open-auto-focus.prevent="confirmButton?.focus({ preventScroll: true })"
       @escape-key-down="handleEscape"
       @after-leave="emit('after-leave')"
     >
       <AlertDialogHeader>
-        <AlertDialogTitle>{{ title }}</AlertDialogTitle>
-        <AlertDialogDescription>{{ description }}</AlertDialogDescription>
+        <AlertDialogTitle class="text-[15px] font-semibold tracking-[-0.01em]">{{
+          title
+        }}</AlertDialogTitle>
+        <AlertDialogDescription class="text-[13px] leading-relaxed text-(--muted)">{{
+          description
+        }}</AlertDialogDescription>
       </AlertDialogHeader>
       <div v-if="details" class="update-release-notes">{{ details }}</div>
       <AlertDialogFooter>
         <div
           v-keyboard-click
-          class="inline-flex h-9 items-center justify-center rounded-md border border-(--border) px-4 text-sm font-medium hover:bg-background"
+          class="app-button is-default"
           role="button"
           tabindex="0"
           @click="emit('update:open', false)"
@@ -58,11 +62,8 @@ const emit = defineEmits<{
         <div
           ref="confirmButton"
           v-keyboard-click
-          :class="`inline-flex h-9 items-center justify-center rounded-md px-4 text-sm font-medium ${
-            destructive
-              ? 'bg-destructive text-white hover:opacity-90'
-              : 'bg-(--primary) text-white hover:opacity-90'
-          }`"
+          class="app-button"
+          :class="destructive ? 'is-destructive-solid' : 'is-primary'"
           role="button"
           tabindex="0"
           @click="emit('confirm')"

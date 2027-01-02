@@ -37,6 +37,7 @@ const {
   changeLocale
 } = props.controller
 
+const platform = window.ossBrowser.system.platform
 const showProfileSuggestions = ref(false)
 const filteredProfiles = computed(() => {
   const query = auth.accessKeyId.trim().toLowerCase()
@@ -68,7 +69,7 @@ function chooseProfile(profile: SavedProfileSummary): void {
 </script>
 
 <template>
-  <section class="login-page">
+  <section class="login-page" :class="{ 'has-window-controls': platform !== 'darwin' }">
     <div class="login-preferences">
       <div
         class="login-theme-switch t-tabs"
@@ -124,19 +125,22 @@ function chooseProfile(profile: SavedProfileSummary): void {
         </select>
       </div>
     </div>
-    <div class="brand-panel">
-      <div class="brand-mark">
-        <img :src="appIcon" alt="OSS Browser" />
+    <div class="login-shell">
+      <div class="brand-panel">
+        <div>
+          <div class="brand-mark">
+            <img :src="appIcon" alt="OSS Browser" />
+          </div>
+          <h1>OSS Browser</h1>
+          <p>{{ t('快速、安全地管理阿里云对象存储') }}</p>
+        </div>
+        <div class="feature-list">
+          <div><CircleCheck :size="16" /> {{ t('原生支持 Apple Silicon') }}</div>
+          <div><CircleCheck :size="16" /> {{ t('文件与文件夹批量传输') }}</div>
+          <div><CircleCheck :size="16" /> {{ t('权限、分享与在线预览') }}</div>
+        </div>
       </div>
-      <h1>OSS Browser</h1>
-      <p>{{ t('快速、安全地管理阿里云对象存储') }}</p>
-      <div class="feature-list">
-        <div><CircleCheck :size="17" /> {{ t('原生支持 Apple Silicon') }}</div>
-        <div><CircleCheck :size="17" /> {{ t('文件与文件夹批量传输') }}</div>
-        <div><CircleCheck :size="17" /> {{ t('权限、分享与在线预览') }}</div>
-      </div>
-    </div>
-    <div class="login-card">
+      <div class="login-card">
       <div class="login-form-body">
         <div class="access-key-form">
           <label class="field-label">Endpoint</label>
@@ -302,6 +306,7 @@ function chooseProfile(profile: SavedProfileSummary): void {
             @click="loginFromForm"
           />
         </div>
+      </div>
       </div>
     </div>
   </section>
