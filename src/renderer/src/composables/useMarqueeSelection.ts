@@ -153,7 +153,7 @@ export function useMarqueeSelection(
     const target = event.target as HTMLElement
     if (
       target.closest(
-        'input, .object-card-check, .object-group-heading, .table-head, .load-more, .empty-state'
+        'input, .object-card-check, .object-group-heading, .table-head, .load-more, .empty-state, .floating-selection-dock, .row-quick-actions'
       )
     )
       return

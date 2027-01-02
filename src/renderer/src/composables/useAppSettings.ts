@@ -106,6 +106,10 @@ export function useAppSettings(options: {
     const resolvedTheme =
       themeMode.value === 'system' ? (darkModeQuery.matches ? 'dark' : 'light') : themeMode.value
     document.documentElement.dataset.theme = resolvedTheme
+    if (window.ossBrowser?.window?.hasNativeBackdrop) {
+      document.documentElement.dataset.nativeBackdrop = 'true'
+    }
+    void window.ossBrowser?.window?.setTheme?.(themeMode.value)?.catch(() => undefined)
   }
 
   applyTheme()

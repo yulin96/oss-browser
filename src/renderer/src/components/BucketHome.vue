@@ -8,8 +8,10 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Trash2
+  Trash2,
+  X
 } from '@lucide/vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 
 import type { BucketInfo } from '../../../shared/types'
 import { storageClassLabel, t } from '../i18n'
@@ -34,6 +36,21 @@ const emit = defineEmits<{
   multipart: [bucket: BucketInfo]
   delete: [bucket: BucketInfo]
 }>()
+
+const bucketSearchInput = ref<HTMLInputElement | null>(null)
+
+function focusBucketSearch(): void {
+  bucketSearchInput.value?.focus()
+  bucketSearchInput.value?.select()
+}
+
+onMounted(() => {
+  window.addEventListener('oss-browser:focus-search', focusBucketSearch)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('oss-browser:focus-search', focusBucketSearch)
+})
 </script>
 
 <template>
@@ -45,12 +62,25 @@ const emit = defineEmits<{
       </div>
       <div class="bucket-home-actions">
         <div class="search-wrap">
-          <Search :size="15" />
+          <Search :size="14" />
           <input
+            ref="bucketSearchInput"
             :value="searchText"
             :placeholder="t('搜索 Bucket')"
             @input="emit('update:searchText', ($event.target as HTMLInputElement).value)"
+            @keydown.escape.stop="searchText && emit('update:searchText', '')"
           />
+          <div
+            v-if="searchText"
+            v-keyboard-click
+            class="search-clear"
+            role="button"
+            tabindex="0"
+            :aria-label="t('清空')"
+            @click="emit('update:searchText', '')"
+          >
+            <X :size="13" />
+          </div>
         </div>
         <AppButton :label="t('刷新')" :icon="RefreshCw" @click="emit('refresh')" />
         <AppButton :label="t('新建 Bucket')" :icon="Plus" tone="primary" @click="emit('create')" />

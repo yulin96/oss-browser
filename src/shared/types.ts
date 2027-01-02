@@ -383,6 +383,8 @@ export interface OssBrowserApi {
     writeClipboard: (text: string) => Promise<void>
   }
   window: {
+    hasNativeBackdrop?: boolean
+    setTheme?: (theme: 'system' | 'light' | 'dark') => Promise<void>
     minimize: () => Promise<void>
     toggleMaximize: () => Promise<boolean>
     close: () => Promise<void>

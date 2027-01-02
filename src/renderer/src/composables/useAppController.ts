@@ -133,6 +133,7 @@ export function useAppController() {
   const toastMessage = ref('')
   const modal = ref<ModalName>(null)
   const showProfilesModal = ref(false)
+  const showCommandPalette = ref(false)
   const selectedLoginProfileId = ref<string | null>(null)
   const showUploadActions = ref(false)
   const contextMenu = reactive({ visible: false, x: 0, y: 0 })
@@ -407,6 +408,7 @@ export function useAppController() {
     refreshBuckets,
     loadBucketStorageStat,
     openBucket,
+    visit,
     goToAddress,
     goBack,
     goForward,
@@ -797,7 +799,38 @@ export function useAppController() {
   }
 
   function handleGlobalKeydown(event: KeyboardEvent): void {
-    if (event.key === 'Escape') closeActions()
+    if (event.isComposing || event.keyCode === 229) return
+    if (event.key === 'Escape') {
+      closeActions()
+      if (showCommandPalette.value) showCommandPalette.value = false
+      return
+    }
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return
+    if (
+      !loggedIn.value ||
+      modal.value ||
+      showProfilesModal.value ||
+      confirmationOpen.value ||
+      uploadConflictOpen.value
+    )
+      return
+    const key = event.key.toLowerCase()
+    if (key === 'k') {
+      event.preventDefault()
+      closeActions()
+      showCommandPalette.value = !showCommandPalette.value
+      return
+    }
+    if (showCommandPalette.value) return
+    if (key === 'l' && currentBucket.value) {
+      event.preventDefault()
+      window.dispatchEvent(new CustomEvent('oss-browser:focus-address'))
+      return
+    }
+    if (key === 'f') {
+      event.preventDefault()
+      window.dispatchEvent(new CustomEvent('oss-browser:focus-search'))
+    }
   }
 
   function openContextMenu(event: MouseEvent, item: ObjectInfo): void {
@@ -827,12 +860,23 @@ export function useAppController() {
     const target = event.target as HTMLElement
     if (
       target.closest(
-        '.object-card, .table-row, .object-card-check, input[type="checkbox"], .context-menu, .toolbar, .quick-nav'
+        '.object-card, .table-row, .object-card-check, input[type="checkbox"], .context-menu, .toolbar, .quick-nav, .floating-selection-dock, .row-quick-actions'
       )
     ) {
       return
     }
     selectedNames.value = new Set()
+  }
+
+  function clearSelection(): void {
+    selectedNames.value = new Set()
+  }
+
+  function triggerRowAction(item: ObjectInfo, action: ObjectAction): void {
+    if (!selectedNames.value.has(item.name) || selectedNames.value.size > 1) {
+      selectedNames.value = new Set([item.name])
+    }
+    handleObjectAction(action)
   }
 
   function closeActions(): void {
@@ -1966,6 +2010,7 @@ export function useAppController() {
     toastMessage,
     modal,
     showProfilesModal,
+    showCommandPalette,
     selectedLoginProfileId,
     selectedLoginProfile,
     transfers,
@@ -2093,6 +2138,7 @@ export function useAppController() {
     refreshBuckets,
     loadBucketStorageStat,
     openBucket,
+    visit,
     goToAddress,
     goBack,
     goForward,
@@ -2137,6 +2183,8 @@ export function useAppController() {
     openContextMenu,
     openEmptyContextMenu,
     handleBlankClick,
+    clearSelection,
+    triggerRowAction,
     closeActions,
     toggleUploadActions,
     selectUpload,

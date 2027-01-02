@@ -1,15 +1,22 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import {
+  Copy,
+  Download,
   Folder,
   FolderPlus,
   Home,
+  Link,
   LoaderCircle,
+  MoreHorizontal,
+  Move,
   Square,
   SquareCheck,
   SquareMinus,
   Star,
-  Upload
+  Trash2,
+  Upload,
+  X
 } from '@lucide/vue'
 import type { ObjectInfo } from '../../../shared/types'
 import { objectGroupKey } from '../../../shared/object-groups'
@@ -17,6 +24,7 @@ import type { AppController } from '../composables/useAppController'
 import { useMarqueeSelection } from '../composables/useMarqueeSelection'
 import { locale, storageClassLabel, t } from '../i18n'
 import AppButton from './AppButton.vue'
+import AppTooltip from './AppTooltip.vue'
 
 const props = defineProps<{ controller: AppController }>()
 const {
@@ -26,9 +34,11 @@ const {
   settings,
   fileBrowser,
   currentBucket,
+  prefix,
   objects,
   hasMoreObjects,
   selectedNames,
+  selectedObjects,
   searchKeyword,
   searchingObjects,
   viewMode,
@@ -42,6 +52,9 @@ const {
   vThumbnail,
   toggleSelection,
   toggleAll,
+  clearSelection,
+  triggerRowAction,
+  handleObjectAction,
   showFileLoading,
   openContextMenu,
   handleBlankClick,
@@ -52,6 +65,11 @@ const {
   isFavoriteDirectory,
   isHomeDirectory
 } = props.controller
+
+const selectedShareCount = computed(
+  () => selectedObjects.value.filter((item) => !item.isDirectory).length
+)
+const skeletonRows = Array.from({ length: 8 }, (_, index) => index)
 
 interface ObjectGroup {
   key: string
@@ -237,15 +255,51 @@ function fileNameParts(item: ObjectInfo): {
 
 <template>
   <Transition name="file-content" mode="out-in">
-    <div v-if="showFileLoading && !objects.length" key="loading" class="file-loading" role="status">
-      <LoaderCircle :size="30" />
-      <span>{{ t('正在加载文件列表') }}</span>
+    <div
+      v-if="showFileLoading && !objects.length"
+      key="loading"
+      class="file-skeleton-surface"
+      role="status"
+      :aria-label="t('正在加载文件列表')"
+    >
+      <template v-if="viewMode === 'list'">
+        <div class="table-row table-head">
+          <div />
+          <div>{{ t('名称') }}</div>
+          <div>{{ t('大小') }}</div>
+          <div>{{ t('存储类型') }}</div>
+          <div>{{ t('修改时间') }}</div>
+        </div>
+        <div v-for="row in skeletonRows" :key="row" class="table-row skeleton-row">
+          <div><span class="skeleton-box is-check" /></div>
+          <div class="skeleton-name-cell">
+            <span class="skeleton-box is-icon" />
+            <span
+              class="skeleton-box is-text"
+              :style="{ width: `${140 + ((row * 47) % 130)}px` }"
+            />
+          </div>
+          <div><span class="skeleton-box is-short" /></div>
+          <div><span class="skeleton-box is-tiny" /></div>
+          <div><span class="skeleton-box is-date" /></div>
+        </div>
+      </template>
+      <div v-else class="object-grid">
+        <div v-for="row in skeletonRows" :key="row" class="object-card skeleton-card">
+          <span class="skeleton-box is-thumb" />
+          <div class="skeleton-card-lines">
+            <span class="skeleton-box is-text" :style="{ width: `${55 + ((row * 17) % 35)}%` }" />
+            <span class="skeleton-box is-short" />
+          </div>
+        </div>
+      </div>
     </div>
     <div
       v-else-if="viewMode === 'list'"
       key="list"
       ref="selectionSurface"
       class="file-table"
+      :class="{ 'has-selection-dock': selectedObjects.length > 0 }"
       @pointerdown="startMarquee"
       @click.capture="suppressMarqueeClick"
       @dragstart.prevent
@@ -352,6 +406,44 @@ function fileNameParts(item: ObjectInfo): {
                 <Home :size="11" />{{ t('首页') }}
               </span>
             </span>
+            <div class="row-quick-actions" @click.stop>
+              <AppTooltip v-if="!item.isDirectory" :label="t('获取地址')" side="top">
+                <div
+                  v-keyboard-click
+                  class="row-quick-btn"
+                  role="button"
+                  tabindex="0"
+                  :aria-label="`${t('获取地址')}：${item.displayName}`"
+                  @click="triggerRowAction(item, 'share')"
+                >
+                  <Link :size="14" />
+                </div>
+              </AppTooltip>
+              <AppTooltip :label="t('下载')" side="top">
+                <div
+                  v-keyboard-click
+                  class="row-quick-btn"
+                  role="button"
+                  tabindex="0"
+                  :aria-label="`${t('下载')}：${item.displayName}`"
+                  @click="triggerRowAction(item, 'download')"
+                >
+                  <Download :size="14" />
+                </div>
+              </AppTooltip>
+              <AppTooltip :label="t('更多')" side="top">
+                <div
+                  v-keyboard-click
+                  class="row-quick-btn"
+                  role="button"
+                  tabindex="0"
+                  :aria-label="`${t('更多')}：${item.displayName}`"
+                  @click="openContextMenu($event, item)"
+                >
+                  <MoreHorizontal :size="14" />
+                </div>
+              </AppTooltip>
+            </div>
           </div>
           <div class="object-size-metadata">
             <span>{{ item.isDirectory ? '—' : formatSize(item.size) }}</span>
@@ -409,6 +501,7 @@ function fileNameParts(item: ObjectInfo): {
       key="grid"
       ref="selectionSurface"
       class="object-grid-scroll"
+      :class="{ 'has-selection-dock': selectedObjects.length > 0 }"
       @pointerdown="startMarquee"
       @click.capture="suppressMarqueeClick"
       @dragstart.prevent
@@ -573,7 +666,93 @@ function fileNameParts(item: ObjectInfo): {
       <div v-if="marqueeStyle" class="object-selection-marquee" :style="marqueeStyle" />
     </div>
   </Transition>
+  <Transition name="selection-dock">
+    <div
+      v-if="selectedObjects.length > 0"
+      class="floating-selection-dock"
+      role="region"
+      :aria-label="t('已选 {count} 项', { count: selectedObjects.length })"
+    >
+      <span class="selection-dock-count">
+        {{ t('已选 {count} 项', { count: selectedObjects.length }) }}
+      </span>
+      <span class="selection-dock-divider" aria-hidden="true" />
+      <div
+        v-keyboard-click
+        class="selection-dock-btn"
+        role="button"
+        tabindex="0"
+        :aria-label="`${t('批量操作')}：${t('下载')}`"
+        @click="handleObjectAction('download')"
+      >
+        <Download :size="14" />
+        <span>{{ t('下载') }}</span>
+      </div>
+      <div
+        v-keyboard-click
+        class="selection-dock-btn"
+        role="button"
+        tabindex="0"
+        :aria-label="`${t('批量操作')}：${t('复制')}`"
+        @click="handleObjectAction('copy')"
+      >
+        <Copy :size="14" />
+        <span>{{ t('复制') }}</span>
+      </div>
+      <div
+        v-keyboard-click
+        class="selection-dock-btn"
+        role="button"
+        tabindex="0"
+        :aria-label="`${t('批量操作')}：${t('移动')}`"
+        @click="handleObjectAction('move')"
+      >
+        <Move :size="14" />
+        <span>{{ t('移动') }}</span>
+      </div>
+      <div
+        v-if="selectedShareCount > 0"
+        v-keyboard-click
+        class="selection-dock-btn"
+        role="button"
+        tabindex="0"
+        :aria-label="`${t('批量操作')}：${t(selectedShareCount > 1 ? '批量复制链接' : '获取地址')}`"
+        @click="handleObjectAction('share')"
+      >
+        <Link :size="14" />
+        <span>{{ t(selectedShareCount > 1 ? '链接' : '获取地址') }}</span>
+      </div>
+      <span class="selection-dock-divider" aria-hidden="true" />
+      <div
+        v-keyboard-click
+        class="selection-dock-btn is-danger"
+        role="button"
+        tabindex="0"
+        :aria-label="`${t('批量操作')}：${t('删除')}`"
+        @click="handleObjectAction('delete')"
+      >
+        <Trash2 :size="14" />
+        <span>{{ t('删除') }}</span>
+      </div>
+      <AppTooltip :label="t('取消选择')" side="top">
+        <div
+          v-keyboard-click
+          class="selection-dock-close"
+          role="button"
+          tabindex="0"
+          :aria-label="t('取消选择')"
+          @click="clearSelection"
+        >
+          <X :size="14" />
+        </div>
+      </AppTooltip>
+    </div>
+  </Transition>
   <div v-if="dragActive && currentBucket" class="drop-overlay">
-    {{ t('释放后上传到当前目录') }}
+    <div class="drop-overlay-card">
+      <div class="drop-overlay-icon"><Upload :size="24" /></div>
+      <strong>{{ t('释放后上传到当前目录') }}</strong>
+      <span class="drop-overlay-target">oss://{{ currentBucket.name }}/{{ prefix }}</span>
+    </div>
   </div>
 </template>

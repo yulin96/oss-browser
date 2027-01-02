@@ -12,7 +12,13 @@ mod updates;
 use serde_json::{Value, json};
 use service::Service;
 use std::{collections::HashSet, sync::Mutex};
-use tauri::{AppHandle, DragDropEvent, Manager, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{
+    AppHandle, DragDropEvent, Manager, Theme, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
+#[cfg(target_os = "macos")]
+use tauri::window::EffectState;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use tauri::window::{Effect, EffectsBuilder};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
@@ -108,6 +114,15 @@ async fn dispatch(window: WebviewWindow, channel: String, args: Value) -> Reply 
     let app = window.app_handle();
     match channel.as_str() {
         "system:openExternal" => return open(app, &args[0]),
+        "window:setTheme" => {
+            let theme = match args.get(0).and_then(Value::as_str) {
+                Some("dark") => Some(Theme::Dark),
+                Some("light") => Some(Theme::Light),
+                _ => None,
+            };
+            let _ = window.set_theme(theme);
+            return Ok(Value::Null);
+        }
         "system:writeClipboard" => {
             app.clipboard()
                 .write_text(args[0].as_str().ok_or("无效文本")?)
@@ -177,10 +192,23 @@ fn main() {
             #[cfg(target_os = "macos")]
             let builder = builder
                 .decorations(true)
+                .transparent(true)
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true)
-                .traffic_light_position(tauri::LogicalPosition::new(14., 19.));
-            builder.build()?;
+                .traffic_light_position(tauri::LogicalPosition::new(14., 19.))
+                .effects(
+                    EffectsBuilder::new()
+                        .effect(Effect::UnderWindowBackground)
+                        .state(EffectState::FollowsWindowActiveState)
+                        .build(),
+                );
+            #[cfg(target_os = "windows")]
+            let builder = builder.transparent(true);
+            let window = builder.build()?;
+            #[cfg(target_os = "windows")]
+            let _ = window.set_effects(EffectsBuilder::new().effect(Effect::Mica).build());
+            #[cfg(not(target_os = "windows"))]
+            let _ = window;
             Ok(())
         })
         .build(tauri::generate_context!())

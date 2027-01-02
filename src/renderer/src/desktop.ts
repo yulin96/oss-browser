@@ -151,6 +151,10 @@ const api: OssBrowserApi = {
     writeClipboard: (text) => call('system:writeClipboard', text)
   },
   window: {
+    hasNativeBackdrop:
+      import.meta.env.TAURI_ENV_PLATFORM === 'darwin' ||
+      import.meta.env.TAURI_ENV_PLATFORM === 'windows',
+    setTheme: (theme) => call('window:setTheme', theme),
     minimize: () => getCurrentWindow().minimize(),
     close: () => getCurrentWindow().close(),
     isMaximized: () => getCurrentWindow().isMaximized(),
