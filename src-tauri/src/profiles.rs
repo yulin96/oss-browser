@@ -74,11 +74,13 @@ pub fn run(root: &Path, service: &str, ch: &str, args: &Value) -> Reply {
     let _guard = STORE.lock().unwrap();
     let path = root.join("profiles-v2.json");
     if ch == "profiles:clear" {
-        return match fs::remove_file(path) {
+        let removed = match fs::remove_file(path) {
             Ok(()) => Ok(Value::Null),
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(Value::Null),
             Err(e) => Err(e.to_string()),
         };
+        let _ = fs::remove_file(credentials::key_path(root));
+        return removed;
     }
     let mut entries: Vec<Value> = match fs::read(&path) {
         Ok(v) => serde_json::from_slice(&v).map_err(|_| "已保存账号文件损坏")?,
@@ -91,7 +93,10 @@ pub fn run(root: &Path, service: &str, ch: &str, args: &Value) -> Reply {
         }
     }
     if ch == "profiles:list" {
-        return list(&credentials::ProfileReader::default(), service, &entries);
+        if entries.is_empty() {
+            return Ok(Value::Array(vec![]));
+        }
+        return list(&credentials::ProfileReader::new(root, true), service, &entries);
     }
     let id = required(if ch == "profiles:save" {
         &args[0]["id"]
@@ -102,11 +107,12 @@ pub fn run(root: &Path, service: &str, ch: &str, args: &Value) -> Reply {
     if ch == "profiles:remove" {
         entries.retain(|p| p["id"] != id)
     } else {
+        let has_existing = !entries.is_empty();
         let profile = if ch == "profiles:save" {
             args[0].clone()
         } else {
             let stored = &entries[index.ok_or("未找到已保存账号")?];
-            let mut p = credentials::ProfileReader::default()
+            let mut p = credentials::ProfileReader::new(root, true)
                 .read(service, stored)?
                 .ok_or("无法解密此账号，请重新输入登录信息。")?;
             match ch {
@@ -118,7 +124,7 @@ pub fn run(root: &Path, service: &str, ch: &str, args: &Value) -> Reply {
             p
         };
         let label = profile["label"].as_str().ok_or("无效账号")?;
-        let sealed = credentials::seal_profile(service, id, &profile["config"])?;
+        let sealed = credentials::seal_profile(root, service, id, &profile["config"], has_existing)?;
         let record = json!({"id":id,"label":label,"encryptedConfig":sealed});
         if let Some(i) = index {
             entries[i] = record
@@ -182,6 +188,40 @@ mod tests {
         let list = call("profiles:list", json!([]));
         assert_eq!(list.as_array().unwrap().len(), 2);
         assert!(list[1]["needsLogin"].is_null());
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn local_key_account_round_trip_without_keyring() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let id = "oss.example|new";
+        let config = json!({
+            "endpoint":"oss.example","accessKeyId":"new","accessKeySecret":"test-primary-secret",
+            "stsToken":"test-session-token","secure":true,"remember":true,
+            "cdnCredentials":{"accessKeyId":"cdn","accessKeySecret":"test-cdn-secret"}
+        });
+        let call = |ch, args| run(root, "test-app", ch, &args).unwrap();
+        assert_eq!(call("profiles:list", json!([])), json!([]));
+        assert!(!credentials::key_path(root).exists());
+
+        call(
+            "profiles:save",
+            json!([{"id":id,"label":"测试","config":config}]),
+        );
+        assert!(credentials::key_path(root).exists());
+        let list = call("profiles:list", json!([]));
+        assert_eq!(list[0]["accessKeyId"], "new");
+        assert_eq!(list[0]["cdnAccessKeyId"], "cdn");
+        assert!(!list.to_string().contains("test-primary-secret"));
+        assert_eq!(call("profiles:connect", json!([id]))["config"], config);
+
+        call("profiles:setSecure", json!([id, false]));
+        assert_eq!(call("profiles:connect", json!([id]))["config"]["secure"], false);
+
+        call("profiles:clear", json!([]));
+        assert!(!credentials::key_path(root).exists());
+        assert_eq!(call("profiles:list", json!([])), json!([]));
     }
 
     #[test]
